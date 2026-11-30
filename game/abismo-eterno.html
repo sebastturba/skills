@@ -23,6 +23,7 @@
     --r1: #6f92ff;
     --r2: #f2d45e;
     --r3: #ff8b24;
+    --shard: #b98cff;
     --display: 'Grenze Gotisch', 'Iowan Old Style', 'Palatino', serif;
     --body: 'Alegreya Sans', 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif;
     --sl: env(safe-area-inset-left, 0px);
@@ -821,6 +822,62 @@
     color: #ff8f8f;
     font-size: 15px;
   }
+  .shards {
+    color: var(--shard);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .camp {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .campi {
+    background: rgba(27, 23, 32, 0.9);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .campi h3 {
+    font-size: 22px;
+  }
+  .campi p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--bone);
+  }
+  .campi small {
+    color: var(--dim);
+    font-size: 12px;
+  }
+  .pips {
+    display: flex;
+    gap: 4px;
+  }
+  .pips i {
+    width: 14px;
+    height: 6px;
+    border-radius: 2px;
+    background: #2e2834;
+    border: 1px solid #3f3646;
+  }
+  .pips i.on {
+    background: var(--shard);
+    border-color: var(--shard);
+  }
+  .btn[disabled] {
+    opacity: 0.45;
+    filter: grayscale(0.6);
+  }
+  .sect {
+    font-family: var(--display);
+    font-size: 24px;
+    margin-top: 6px;
+  }
   @media (prefers-reduced-motion: reduce) {
     #toast div,
     #banner.show {
@@ -907,6 +964,7 @@
       <div class="best" id="bestRec"></div>
       <button class="btn" id="bContinue" hidden>Continuar</button>
       <button class="btn" id="bNew">Nueva partida</button>
+      <button class="btn alt" id="bCamp">Campamento</button>
       <p class="rules">
         Joystick a la izquierda, ataque y habilidades a la derecha. Cada nivel te deja elegir una
         mejora. Cada 5 pisos espera un jefe. Si mueres, pierdes todo: personaje, nivel y botín.
@@ -958,6 +1016,26 @@
       <div class="deadstats" id="deadS"></div>
       <div class="best" id="deadBest"></div>
       <button class="btn" id="bAgain">Empezar de nuevo</button>
+      <button class="btn alt" id="bCamp2">Ir al Campamento</button>
+    </div>
+  </div>
+
+  <div id="sCamp" class="screen" hidden>
+    <div class="wrap">
+      <div class="eyebrow">Progreso permanente</div>
+      <h2>Campamento</h2>
+      <div class="tag">Esquirlas del Abismo: <span class="shards" id="campShards">0</span></div>
+      <p class="rules">
+        Las esquirlas caen de élites y jefes y se guardan aunque mueras. Las mejoras se aplican al
+        empezar la siguiente partida.
+      </p>
+      <div class="camp" id="campList"></div>
+      <div class="sect">Conocimiento prohibido</div>
+      <p class="rules">
+        Añade nuevas mejoras y objetos legendarios a lo que puede salir en tus partidas.
+      </p>
+      <div class="camp" id="campUnl"></div>
+      <button class="btn alt" id="bCampBack">Volver</button>
     </div>
   </div>
 </div>
@@ -1017,6 +1095,22 @@
     BEST = 'abismo-best-v1',
     OPTS = 'abismo-opts-v1';
   const opts = Object.assign({ sound: true, shake: true }, store.get(OPTS) || {});
+  // progreso permanente entre partidas (nunca se borra al morir)
+  const META = 'abismo-meta-v1';
+  function loadMeta() {
+    const m = store.get(META) || {};
+    return {
+      v: 1,
+      shards: m.shards || 0,
+      earned: m.earned || 0,
+      runs: m.runs || 0,
+      up: Object.assign({}, m.up),
+      unl: Object.assign({}, m.unl),
+      torment: Object.assign({ max: 0, best: {} }, m.torment),
+    };
+  }
+  let meta = loadMeta();
+  const saveMeta = () => store.set(META, meta);
 
   /* ================= audio ================= */
   let AC = null;
@@ -1300,6 +1394,29 @@
       n: 'Desplazamiento',
       d: 'Teletransporte recarga un 40% antes',
     },
+    // se desbloquean en el Campamento
+    {
+      id: 'execute',
+      meta: 1,
+      n: 'Verdugo',
+      d: '+60% de daño a enemigos con menos del 30% de vida',
+    },
+    {
+      id: 'secondWind',
+      meta: 1,
+      n: 'Segundo aliento',
+      d: 'Una vez por piso, al bajar del 30% de vida te curas un 40%',
+    },
+    {
+      id: 'greed',
+      meta: 1,
+      n: 'Codicia',
+      d: '+35% de oro y +15% de hallazgo mágico',
+      f: (s, c) => {
+        s.goldPct += 0.35 * c;
+        s.mf += 0.15 * c;
+      },
+    },
   ];
   const UPM = Object.fromEntries(UPS.map((u) => [u.id, u]));
 
@@ -1435,7 +1552,48 @@
       n: 'Zancada del Espectro',
       d: 'Al matar: +30% de vel. de ataque y movimiento durante 3 s.',
     },
+    // se desbloquean en el Campamento
+    frost: { meta: 1, n: 'Pisada Gélida', d: 'Tus golpes ralentizan a los enemigos 1,5 s.' },
+    harvest: {
+      meta: 1,
+      n: 'Cosecha de Almas',
+      d: 'Cada muerte da +1% de daño hasta el siguiente piso (máx. 30%).',
+    },
+    bulwark: { meta: 1, n: 'Baluarte Eterno', d: 'Recibes un 18% menos de daño.' },
   };
+  const legPool = () => Object.keys(LEG).filter((k) => !LEG[k].meta || meta.unl['leg:' + k]);
+  const CAMP = [
+    {
+      id: 'hp',
+      n: 'Corazón de piedra',
+      d: (l) => `+${l * 8}% de vida máxima`,
+      cost: [20, 35, 55, 80, 110],
+    },
+    { id: 'dmg', n: 'Filo heredado', d: (l) => `+${l * 6}% de daño`, cost: [20, 35, 55, 80, 110] },
+    { id: 'pot', n: 'Frasco extra', d: (l) => `+${l} poción máxima`, cost: [30, 70] },
+    {
+      id: 'magic',
+      n: 'Herencia',
+      d: (l) => (l >= 2 ? 'Empiezas con arma y amuleto mágicos' : 'Empiezas con un arma mágica'),
+      cost: [25, 60],
+    },
+    { id: 'choice', n: 'Visión del oráculo', d: () => '+1 opción al elegir mejora', cost: [90] },
+    {
+      id: 'revive',
+      n: 'Segunda vida',
+      d: () => 'Resucitas una vez por partida con el 50% de vida',
+      cost: [120],
+    },
+    { id: 'gold', n: 'Bolsa sin fondo', d: (l) => `+${l * 15}% de oro`, cost: [15, 30, 50, 75] },
+  ];
+  const UNLOCKS = [
+    { k: 'up:greed', cost: 25 },
+    { k: 'up:execute', cost: 35 },
+    { k: 'up:secondWind', cost: 40 },
+    { k: 'leg:frost', cost: 45 },
+    { k: 'leg:bulwark', cost: 50 },
+    { k: 'leg:harvest', cost: 60 },
+  ];
   const RN1 = [
     'Sombra',
     'Ruina',
@@ -1510,7 +1668,7 @@
       it.mods.push({ k: a.k, v });
     }
     if (rar === 3) {
-      it.legend = pick(Object.keys(LEG));
+      it.legend = pick(legPool());
       it.name = LEG[it.legend].n;
     } else if (rar === 2) {
       it.name = pick(RN1) + ' ' + pick(RN2);
@@ -1542,8 +1700,14 @@
       mf: 0,
       hpPct: 0,
       potMax: 3,
+      goldPct: 0,
       legend: {},
     };
+    const mu = p.mu || {};
+    s.hpPct += 0.08 * (mu.hp || 0);
+    s.dmgPct += 0.06 * (mu.dmg || 0);
+    s.potMax += mu.pot || 0;
+    s.goldPct += 0.15 * (mu.gold || 0);
     for (const sl of SLOTS) {
       const it = eq[sl];
       if (!it) continue;
@@ -1981,6 +2145,8 @@
     P.leap = null;
     P.roll = null;
     P.whirl = 0;
+    P.swUsed = false;
+    P.harvest = 0;
     cam.x = P.x;
     cam.y = P.y;
     const sr = map.stairsRoom;
@@ -2036,7 +2202,6 @@
   function saveRun() {
     if (!P) return;
     store.set(SAVE, {
-      v: 1,
       cls: P.cls,
       level: P.level,
       xp: P.xp,
@@ -2053,6 +2218,10 @@
       itemSeq,
       hpFrac: P.hp / P.s.maxHp,
       started: P.started,
+      v: 2,
+      mu: P.mu,
+      revives: P.revives,
+      shards: P.shards,
     });
   }
   function loadRun(d) {
@@ -2071,6 +2240,10 @@
       deepest: d.deepest || d.floor,
       started: d.started || Date.now(),
     });
+    // migraciones: las partidas v1 no tenían progreso permanente ni resurrecciones
+    P.mu = d.mu || {};
+    P.revives = d.revives || 0;
+    P.shards = d.shards || 0;
     itemSeq = Math.max(itemSeq, d.itemSeq || 1);
     P.s = recalc(P);
     P.hp = Math.max(1, (d.hpFrac || 1) * P.s.maxHp);
@@ -2079,6 +2252,16 @@
   }
   function newRun(cls) {
     P = newPlayer(cls);
+    P.mu = Object.assign({}, meta.up);
+    P.revives = P.mu.revive || 0;
+    P.shards = 0;
+    if (P.mu.magic >= 1) P.eq.arma = makeItem('arma', 1, 1, cls);
+    if (P.mu.magic >= 2) P.eq.amuleto = makeItem('amuleto', 1, 1, cls);
+    P.s = recalc(P);
+    P.hp = P.s.maxHp;
+    P.potions = P.s.potMax;
+    meta.runs++;
+    saveMeta();
     P.seed = (Math.random() * 2 ** 31) >>> 0;
     P.started = Date.now();
     P.deepest = 1;
@@ -2128,6 +2311,7 @@
   function buffMul() {
     let m = 1;
     if (P.buffs.shout > 0) m *= 1.4 + 0.15 * (P.ups.shoutT || 0);
+    if (P.harvest) m *= 1 + Math.min(0.3, P.harvest * 0.01);
     return m;
   }
   function playerHit(e, mult, o = {}) {
@@ -2136,6 +2320,8 @@
     let d = s.dmgF * mult * buffMul() * rand(0.9, 1.1);
     const crit = P.nextCrit || Math.random() < s.crit;
     if (crit) d *= 1 + s.critDmg;
+    if (P.ups.execute && e.hp < e.maxHp * 0.3) d *= 1 + 0.6 * P.ups.execute;
+    if (s.legend.frost && !o.slow) o = Object.assign({}, o, { slow: 1.5 });
     damageEnemy(e, d, crit, o);
     if (s.leech > 0) healP(d * s.leech * (o.aoe ? 0.5 : 1), true);
     if (s.legend.chain && !o.chain && Math.random() < 0.2) chainLightning(e, s.dmgF * buffMul(), 4);
@@ -2200,6 +2386,7 @@
           G.timers.push({ t: 0.05, f: () => damageEnemy(o, P.s.dmgF * 0.6, false, {}) });
     }
     if (P.s.legend.haste) P.buffs.haste = 3;
+    if (P.s.legend.harvest) P.harvest = (P.harvest || 0) + 1;
     // botín
     const mf = P.s.mf,
       f = G.floor;
@@ -2209,6 +2396,7 @@
         dropItem(e.x + rand(-40, 40), e.y + rand(-40, 40), r, f + 1);
       }
       dropGold(e.x, e.y, Math.round(60 * f * rand(0.8, 1.2)));
+      dropShard(e.x, e.y + 20, 4 + 2 * Math.floor(f / 5));
       G.stairsOpen = true;
       G.boss = null;
       toast('El jefe ha caído. La escalera está abierta.', '#ffb070');
@@ -2219,6 +2407,7 @@
       const ich = e.elite ? 0.4 : 0.1;
       if (Math.random() < ich) dropItem(e.x, e.y, rollRarity(e.elite ? 2 : 1, mf), f);
       if (e.elite && Math.random() < 0.3) dropItem(e.x + 10, e.y, rollRarity(2, mf), f);
+      if (e.elite && Math.random() < 0.3) dropShard(e.x - 10, e.y, 1);
       if (Math.random() < 0.38)
         dropGold(
           e.x + rand(-8, 8),
@@ -2241,6 +2430,15 @@
   function dropGold(x, y, v) {
     G.drops.push({ x, y, kind: 'gold', v, t: 0 });
   }
+  function dropShard(x, y, v) {
+    G.drops.push({ x, y, kind: 'shard', v, t: 0 });
+  }
+  function gainShards(v) {
+    P.shards = (P.shards || 0) + v;
+    meta.shards += v;
+    meta.earned += v;
+    saveMeta();
+  }
   function gainXp(v) {
     P.xp += v;
   }
@@ -2255,6 +2453,7 @@
     const K = 40 + 15 * G.floor;
     let armor = P.s.armor * (P.buffs.shout > 0 ? 1.5 : 1);
     let d = ((dmg * K) / (K + armor)) * rand(0.9, 1.1);
+    if (P.s.legend.bulwark) d *= 0.82;
     if (P.ward > 0) {
       const a = Math.min(P.ward, d);
       P.ward -= a;
@@ -2268,6 +2467,21 @@
     shake((d / P.s.maxHp) * 2.2 + 0.08);
     text(P.x, P.y - 28, fmt(d), '#ff5555');
     if (P.s.legend.thorns && melee && src && !src.dead) damageEnemy(src, d * 3, false, {});
+    if (P.hp > 0 && P.ups.secondWind && !P.swUsed && P.hp < P.s.maxHp * 0.3) {
+      P.swUsed = true;
+      healP(P.s.maxHp * 0.4);
+      toast('Segundo aliento', '#7fe07f');
+    }
+    if (P.hp <= 0 && P.revives > 0) {
+      P.revives--;
+      P.hp = P.s.maxHp * 0.5;
+      P.inv = 2;
+      burst(P.x, P.y, '#ffd37a', 50, 240, 1);
+      fx('ring', { x: P.x, y: P.y, r: 160, col: '#ffd37a', dur: 0.6, follow: 1 });
+      sfx('lvl');
+      toast('Segunda vida: vuelves del umbral', '#ffd37a');
+      return;
+    }
     if (P.hp <= 0) {
       P.hp = 0;
       die(src ? src.d.n + (src.elite ? ' (campeón)' : '') : 'el Abismo');
@@ -3163,17 +3377,23 @@
       d.t += dt;
       if (d.t < 0.35) continue;
       const dd = d2(d, P);
-      if (d.kind === 'gold' && dd < 70 * 70) {
+      if ((d.kind === 'gold' || d.kind === 'shard') && dd < 70 * 70) {
         const k = Math.min(1, dt * 12);
         d.x += (P.x - d.x) * k;
         d.y += (P.y - d.y) * k;
       }
       if (dd < (P.r + 16) ** 2) {
         if (d.kind === 'gold') {
-          P.gold += d.v;
+          const v = Math.round(d.v * (1 + P.s.goldPct));
+          P.gold += v;
           d.dead = 1;
           sfx('gold');
-          text(P.x, P.y - 22, '+' + d.v + ' oro', '#e6bd4f');
+          text(P.x, P.y - 22, '+' + v + ' oro', '#e6bd4f');
+        } else if (d.kind === 'shard') {
+          gainShards(d.v);
+          d.dead = 1;
+          sfx('pick');
+          text(P.x, P.y - 22, '+' + d.v + ' esquirla' + (d.v > 1 ? 's' : ''), '#b98cff');
         } else if (d.kind === 'potion') {
           if (P.potions < P.s.potMax) {
             P.potions++;
@@ -3372,9 +3592,12 @@
     sfx('lvl');
     burst(P.x, P.y, '#ffd37a', 40, 220, 0.9);
     fx('ring', { x: P.x, y: P.y, r: 120, col: '#ffd37a', dur: 0.6, follow: 1 });
-    const pool = UPS.filter((u) => !u.cls || u.cls === P.cls);
+    const pool = UPS.filter(
+      (u) => (!u.cls || u.cls === P.cls) && (!u.meta || meta.unl['up:' + u.id])
+    );
+    const nChoices = 3 + ((P.mu && P.mu.choice) || 0);
     const choices = [];
-    while (choices.length < 3) {
+    while (choices.length < nChoices) {
       const w = pool.map((u) => (u.cls ? 1.6 : 1) * (choices.includes(u) ? 0 : 1));
       let t = w.reduce((a, b) => a + b, 0),
         r = Math.random() * t;
@@ -3450,12 +3673,15 @@
         ['Muertes causadas', P.kills],
         ['Legendarios', P.legends],
         ['Oro', P.gold],
+        ['Esquirlas ganadas', P.shards || 0],
       ]
         .map((a) => `<div><b>${a[1]}</b><span>${a[0]}</span></div>`)
         .join('');
-      $('#deadBest').textContent = rec
-        ? 'Nuevo récord personal'
-        : 'Récord: piso ' + best.floor + ' · nivel ' + best.level;
+      $('#deadBest').textContent =
+        (rec ? 'Nuevo récord personal' : 'Récord: piso ' + best.floor + ' · nivel ' + best.level) +
+        ' · Tienes ' +
+        meta.shards +
+        ' esquirlas para el Campamento';
       hide('hud');
       show('sDead');
     }, 1400);
@@ -3714,6 +3940,16 @@
         ctx.fill();
         ctx.fillStyle = '#fff3b0';
         ctx.fillRect(d.x - 1, d.y - 2 + bob, 2, 2);
+      } else if (d.kind === 'shard') {
+        glow(d.x, d.y + bob, 18, 'rgba(185,140,255,.45)');
+        ctx.fillStyle = '#d9c2ff';
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y - 8 + bob);
+        ctx.lineTo(d.x + 5, d.y + bob);
+        ctx.lineTo(d.x, d.y + 8 + bob);
+        ctx.lineTo(d.x - 5, d.y + bob);
+        ctx.closePath();
+        ctx.fill();
       } else if (d.kind === 'potion') {
         ctx.fillStyle = '#c02030';
         ctx.beginPath();
@@ -4548,6 +4784,8 @@
     if (sv)
       $('#bContinue').textContent =
         `Continuar · ${CLASSES[sv.cls]?.n || ''} nv ${sv.level}, piso ${sv.floor}`;
+    meta = loadMeta();
+    $('#bCamp').textContent = 'Campamento · ' + meta.shards + ' esquirlas';
     const b = store.get(BEST);
     $('#bestRec').textContent = b
       ? `Récord: piso ${b.floor} · nivel ${b.level}${b.cls && CLASSES[b.cls] ? ' · ' + CLASSES[b.cls].n : ''}`
@@ -4580,6 +4818,74 @@
     refreshTitle();
     show('sTitle');
   });
+  /* ================= campamento ================= */
+  let campFrom = 'sTitle';
+  function openCamp(from) {
+    campFrom = from;
+    hide(from);
+    renderCamp();
+    show('sCamp');
+  }
+  function renderCamp() {
+    meta = loadMeta();
+    $('#campShards').textContent = meta.shards;
+    $('#campList').innerHTML = CAMP.map((c) => {
+      const l = meta.up[c.id] || 0,
+        max = c.cost.length,
+        cost = c.cost[l];
+      const pips = Array.from(
+        { length: max },
+        (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`
+      ).join('');
+      return `<div class="campi"><h3>${c.n}</h3><div class="pips">${pips}</div><p>${l ? c.d(l) : 'Sin comprar'}</p>${l < max ? `<small>Siguiente: ${c.d(l + 1)}</small><button class="btn sm" data-buy="${c.id}" ${meta.shards < cost ? 'disabled' : ''}>Mejorar · ${cost} esquirlas</button>` : '<small>Nivel máximo</small>'}</div>`;
+    }).join('');
+    $('#campUnl').innerHTML = UNLOCKS.map((u) => {
+      const [kind, id] = u.k.split(':'),
+        src = kind === 'up' ? UPM[id] : LEG[id],
+        have = !!meta.unl[u.k];
+      return `<div class="campi"><h3 class="${kind === 'leg' ? 'q3' : ''}">${src.n}</h3><p>${src.d}</p><small>${kind === 'up' ? 'Mejora al subir de nivel' : 'Poder legendario'}</small>${have ? '<small class="shards">Desbloqueado</small>' : `<button class="btn sm" data-unl="${u.k}" ${meta.shards < u.cost ? 'disabled' : ''}>Desbloquear · ${u.cost} esquirlas</button>`}</div>`;
+    }).join('');
+  }
+  $('#sCamp').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.dataset.buy) {
+      const c = CAMP.find((x) => x.id === b.dataset.buy),
+        l = meta.up[c.id] || 0,
+        cost = c.cost[l];
+      if (cost === undefined || meta.shards < cost) return;
+      meta.shards -= cost;
+      meta.up[c.id] = l + 1;
+      saveMeta();
+      sfx('lvl');
+      renderCamp();
+    } else if (b.dataset.unl) {
+      const u = UNLOCKS.find((x) => x.k === b.dataset.unl);
+      if (!u || meta.unl[u.k] || meta.shards < u.cost) return;
+      meta.shards -= u.cost;
+      meta.unl[u.k] = 1;
+      saveMeta();
+      sfx('leg');
+      renderCamp();
+    } else if (b.id === 'bCampBack') {
+      hide('sCamp');
+      if (campFrom === 'sDead') {
+        refreshTitle();
+        show('sTitle');
+        G = null;
+        P = null;
+        state = 'title';
+      } else {
+        refreshTitle();
+        show('sTitle');
+      }
+    }
+  });
+  $('#bCamp').addEventListener('click', () => {
+    unlockAudio();
+    openCamp('sTitle');
+  });
+  $('#bCamp2').addEventListener('click', () => openCamp('sDead'));
   $('#bAgain').addEventListener('click', () => {
     hide('sDead');
     G = null;
@@ -4692,5 +4998,11 @@
     makeItem,
     recalc,
     levelUp,
+    update: (dt) => update(dt, dt),
+    isUpgrade,
+    hitsWall,
+    get meta() {
+      return meta;
+    },
   };
 </script>
