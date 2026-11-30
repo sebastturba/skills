@@ -314,8 +314,11 @@
   #stairsBtn {
     position: absolute;
     left: 50%;
-    bottom: calc(120px + var(--sb));
+    bottom: calc(240px + var(--sb));
     transform: translateX(-50%);
+    max-width: calc(100vw - 32px);
+    white-space: nowrap;
+    z-index: 5;
     padding: 12px 20px;
     border-radius: 8px;
     background: linear-gradient(#5a3a1c, #2a1a0c);
@@ -873,6 +876,38 @@
     opacity: 0.45;
     filter: grayscale(0.6);
   }
+  .tabs {
+    display: flex;
+    gap: 6px;
+  }
+  .tabs button {
+    flex: 1;
+    padding: 10px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: #17131a;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--dim);
+  }
+  .tabs button.on {
+    color: #ffe2bd;
+    border-color: #c27632;
+    background: linear-gradient(#4a2c14, #24150a);
+  }
+  .shop {
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .fact {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
   .sect {
     font-family: var(--display);
     font-size: 24px;
@@ -991,6 +1026,10 @@
 
   <div id="sInv" class="screen" hidden>
     <div class="inv" id="invBody"></div>
+  </div>
+
+  <div id="sShop" class="screen" hidden>
+    <div class="shop" id="shopBody"></div>
   </div>
 
   <div id="sPause" class="screen clear" hidden>
@@ -1624,6 +1663,9 @@
     'Hambrienta',
     'Funesta',
   ];
+  const RMUL = [1, 1.1, 1.25, 1.45, 1.7];
+  const ARMB = { casco: [2, 2], pecho: [4, 3.5], guantes: [1, 1.5], botas: [1, 1.5] };
+  const scaleV = (v, m) => (Number.isInteger(v) ? Math.round(v * m) : +(v * m).toFixed(3));
   let itemSeq = 1;
   function rollRarity(bonus, mf) {
     const w = [62, 28 * (1 + mf * 0.5), 12 * (1 + mf) * bonus, 3 * (1 + mf) * bonus];
@@ -1636,13 +1678,13 @@
   }
   function makeItem(slot, ilvl, rar, cls) {
     const it = { id: itemSeq++, slot, rar, ilvl, mods: [], base: null, legend: null };
-    const rm = [1, 1.1, 1.25, 1.45][rar];
+    const rm = RMUL[rar];
     if (slot === 'arma') {
       it.bname = pick(CLASSES[cls].weap);
       it.base = { k: 'dmg', v: Math.round((3 + ilvl * 2.2) * rm * rand(0.9, 1.1)) };
     } else {
       it.bname = pick(BASES[slot]);
-      const a = { casco: [2, 2], pecho: [4, 3.5], guantes: [1, 1.5], botas: [1, 1.5] }[slot];
+      const a = ARMB[slot];
       if (a) it.base = { k: 'armor', v: Math.round((a[0] + ilvl * a[1]) * rm * rand(0.9, 1.1)) };
     }
     let n =
@@ -2193,11 +2235,21 @@
         open: false,
       });
     }
+    if (hasMerchant(floor)) {
+      const st = map.start;
+      G.merchant = { x: (st.x + 1.5) * T, y: (st.y + 1.5) * T, stock: [] };
+      for (let i = 0; i < 3; i++) {
+        const r = Math.max(1, Math.min(3, rollRarity(1.6, P.s.mf)));
+        G.merchant.stock.push(makeItem(pick(SLOTS.concat(['arma'])), floor, r, P.cls));
+      }
+    }
     P.potions = Math.min(P.s.potMax, P.potions + (fresh ? 0 : 1));
     updateExplored(true);
     saveRun();
     const b = biomeOf(floor);
     banner(boss ? 'Piso ' + floor + ' · Guarida del jefe' : 'Piso ' + floor, b.n);
+    if (G.merchant)
+      setTimeout(() => toast('Un mercader acampa junto a la entrada', '#7fe0c0'), 1200);
   }
   function saveRun() {
     if (!P) return;
@@ -2819,6 +2871,7 @@
       if (e.key.toLowerCase() === 'i') openInv();
       if (e.key === 'Escape') openPause();
     } else if (state === 'inv' && (e.key.toLowerCase() === 'i' || e.key === 'Escape')) closeInv();
+    else if (state === 'shop' && e.key === 'Escape') closeShop();
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   function inputVec() {
@@ -3443,13 +3496,21 @@
     }
     // escalera
     const nearSt = dist(P, G.stairs) < 40;
-    setHidden($('#stairsBtn'), !(nearSt && G.stairsOpen));
+    const act = getInteract(nearSt);
+    if (act !== G.act) {
+      G.act = act;
+      if (act) $('#stairsBtn').textContent = IACT_LABEL[act]();
+    }
+    setHidden($('#stairsBtn'), !act);
     if (nearSt && !G.stairsOpen && !G.stWarn) {
       G.stWarn = 1;
       toast('Un sello sangriento bloquea la escalera. Derrota al jefe.', '#ff8f8f');
     }
     if (!nearSt) G.stWarn = 0;
-    if (keys.has('e') && nearSt && G.stairsOpen) descend();
+    if (keys.has('e') && act) {
+      keys.delete('e');
+      doInteract();
+    }
     // partículas y textos
     for (const p of G.parts) {
       p.t += dt;
@@ -3653,7 +3714,21 @@
       G.allies.push(a);
     }
   }
-  $('#stairsBtn').addEventListener('click', descend);
+  const IACT_LABEL = {
+    stairs: () => 'Descender al piso ' + (G.floor + 1),
+    shop: () => 'Hablar con el mercader',
+  };
+  function getInteract(nearSt) {
+    if (nearSt && G.stairsOpen) return 'stairs';
+    if (G.merchant && dist(P, G.merchant) < 60) return 'shop';
+    return null;
+  }
+  function doInteract() {
+    if (state !== 'play') return;
+    if (G.act === 'stairs') descend();
+    else if (G.act === 'shop') openShop();
+  }
+  $('#stairsBtn').addEventListener('click', doInteract);
   function die(cause) {
     P.dead = true;
     sfx('die');
@@ -3973,6 +4048,7 @@
         drawItemIcon(ctx, it, d.x, d.y + bob, 16);
       }
     }
+    if (G.merchant) drawMerchant(G.merchant);
     // aliados
     for (const a of G.allies) {
       const k = a.rise > 0 ? 1 - a.rise / 0.4 : 1;
@@ -4160,6 +4236,31 @@
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  function drawMerchant(m) {
+    const bob = Math.sin(G.t * 2) * 1.5;
+    shadow(m.x, m.y, 14);
+    glow(m.x + 14, m.y - 10 + bob, 34, 'rgba(255,190,90,.35)');
+    ctx.fillStyle = '#2e4a44';
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y - 20 + bob);
+    ctx.lineTo(m.x + 14, m.y + 12);
+    ctx.lineTo(m.x - 14, m.y + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1a2a27';
+    ctx.beginPath();
+    ctx.arc(m.x, m.y - 14 + bob, 8, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#ffd27a';
+    ctx.fillRect(m.x - 4, m.y - 15 + bob, 2, 2);
+    ctx.fillRect(m.x + 2, m.y - 15 + bob, 2, 2);
+    ctx.fillStyle = '#ffcf70';
+    ctx.fillRect(m.x + 12, m.y - 12 + bob, 5, 7);
+    ctx.font = '600 10px "Alegreya Sans",system-ui,sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#7fe0c0';
+    ctx.fillText('Mercader', m.x, m.y - 30);
   }
   function shadow(x, y, r) {
     ctx.fillStyle = 'rgba(0,0,0,.4)';
@@ -4523,6 +4624,10 @@
     for (const c of G.chests)
       if (!c.open && G.explored[Math.floor(c.y / T) * MW + Math.floor(c.x / T)])
         mctx.fillRect((c.x / T) * s - 2, (c.y / T) * s - 2, 4, 4);
+    if (G.merchant) {
+      mctx.fillStyle = '#7fe0c0';
+      mctx.fillRect((G.merchant.x / T) * s - 3, (G.merchant.y / T) * s - 3, 6, 6);
+    }
     mctx.fillStyle = '#ffffff';
     mctx.beginPath();
     mctx.arc((P.x / T) * s, (P.y / T) * s, 3.5, 0, TAU);
@@ -4608,7 +4713,6 @@
       <div class="row">${invSel.from === 'bag' ? '<button class="btn sm" data-act="equip">Equipar</button>' : selIt.slot !== 'arma' ? '<button class="btn sm alt" data-act="unequip">Quitar</button>' : ''}
       ${invSel.from === 'bag' ? `<button class="btn sm alt" data-act="salvage">Desguazar (+${salvageVal(selIt)} oro)</button>` : ''}</div>`;
     }
-    const potCost = 25 * G.floor;
     $('#invBody').innerHTML = `
    <div class="pnl">
      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3>${c.n} · Nv ${P.level}</h3><span style="color:var(--gold);font-variant-numeric:tabular-nums">${fmt(P.gold)} oro</span></div>
@@ -4625,19 +4729,20 @@
      <div style="display:flex;justify-content:space-between;align-items:baseline"><h3>Bolsa</h3><span class="hint">${P.bag.length} / 24</span></div>
      ${detail}
      <div class="bagg">${Array.from({ length: 24 }, (_, i) => (P.bag[i] ? slotHtml(P.bag[i], `data-bag="${i}"`, invSel && invSel.from === 'bag' && invSel.key === i) : `<div class="slot"></div>`)).join('')}</div>
-     <div class="row"><button class="btn sm alt" data-act="salvageLow">Desguazar comunes y mágicos</button><button class="btn sm alt" data-act="buyPot">Poción (${potCost} oro) · ${P.potions}/${s.potMax}</button></div>
+     <div class="row"><button class="btn sm alt" data-act="salvageLow">Desguazar comunes y mágicos</button></div>
+     <p class="hint">Pociones: ${P.potions}/${s.potMax}. Cómpralas al mercader, que aparece cada 2 o 3 pisos y siempre antes de un jefe.</p>
      <button class="btn" data-act="close">Volver al combate</button>
    </div>`;
-    $('#invBody')
-      .querySelectorAll('canvas[data-icon]')
-      .forEach((cn) => {
-        const id = +cn.dataset.icon;
-        const it =
-          P.bag.find((i) => i.id === id) || Object.values(P.eq).find((i) => i && i.id === id);
-        const c2 = cn.getContext('2d');
-        c2.clearRect(0, 0, 60, 60);
-        if (it) drawItemIcon(c2, it, 30, 30, 26);
-      });
+    paintIcons($('#invBody'), P.bag.concat(Object.values(P.eq)));
+  }
+  function paintIcons(root, items) {
+    root.querySelectorAll('canvas[data-icon]').forEach((cn) => {
+      const id = +cn.dataset.icon;
+      const it = items.find((i) => i && i.id === id);
+      const c2 = cn.getContext('2d');
+      c2.clearRect(0, 0, 60, 60);
+      if (it) drawItemIcon(c2, it, 30, 30, 26);
+    });
   }
   const salvageVal = (it) => Math.round((2 + it.ilvl) * [1, 3, 8, 25][it.rar]);
   $('#invBody').addEventListener('click', (e) => {
@@ -4710,21 +4815,244 @@
       invSel = null;
       sfx('gold');
       toast('+' + g + ' oro');
-    } else if (act === 'buyPot') {
-      const cost = 25 * G.floor;
-      if (P.potions >= P.s.potMax) {
-        toast('Ya llevas el máximo de pociones');
-        return;
-      }
-      if (P.gold < cost) {
-        toast('No tienes oro suficiente');
-        return;
-      }
-      P.gold -= cost;
-      P.potions++;
-      sfx('pick');
     }
     renderInv();
+  });
+
+  /* ================= mercader y forja ================= */
+  const hasMerchant = (f) => f % 5 === 2 || f % 5 === 4;
+  const buyPrice = (it) => Math.round((12 + it.ilvl * 7) * [1, 2.5, 6, 18, 40][it.rar]);
+  const sellPrice = (it) => Math.round(salvageVal(it) * 1.6);
+  const potPrice = () => 20 * G.floor;
+  const rerollCost = (it) =>
+    Math.round((25 + G.floor * 10) * [1, 1.5, 2.2, 3.5, 5][it.rar] * (1 + 0.5 * (it.rr || 0)));
+  const upRarCost = (it) => Math.round((80 + G.floor * 30) * [1, 2.5, 6][it.rar]);
+  const temperCost = (it) => Math.round(40 * Math.max(1, G.floor - it.ilvl) + 30 * G.floor);
+  const reforgeCost = () => 150 + 40 * G.floor;
+  const affixTarget = (it) =>
+    [1, 2, 4, 4, 5][it.rar] +
+    ((it.slot === 'anillo' || it.slot === 'amuleto') && it.rar > 0 ? 1 : 0);
+  function rollAffix(it, exclude) {
+    const have = new Set(it.mods.map((m) => m.k));
+    const pool = AFX.filter((a) => !have.has(a.k) && a.k !== exclude);
+    let r = Math.random() * pool.reduce((a, b) => a + b.w, 0),
+      a = pool[pool.length - 1];
+    for (const x of pool)
+      if ((r -= x.w) < 0) {
+        a = x;
+        break;
+      }
+    let v = a.roll(it.ilvl);
+    if (it.rar >= 3) v = scaleV(v, 1.3);
+    return { k: a.k, v };
+  }
+  function rebase(it) {
+    let v = 0;
+    if (it.slot === 'arma') v = Math.round((3 + it.ilvl * 2.2) * RMUL[it.rar]);
+    else if (ARMB[it.slot])
+      v = Math.round((ARMB[it.slot][0] + it.ilvl * ARMB[it.slot][1]) * RMUL[it.rar]);
+    if (v && it.base) it.base.v = Math.max(it.base.v, v);
+  }
+  function renameItem(it) {
+    if (it.rar >= 3) it.name = LEG[it.legend].n;
+    else if (it.rar === 2) it.name = pick(RN1) + ' ' + pick(RN2);
+    else if (it.rar === 1) it.name = it.bname + ' ' + AFXM[it.mods[0].k].suf;
+    else it.name = it.bname;
+  }
+  function upgradeRarity(it) {
+    it.rar++;
+    if (it.rar === 3) {
+      it.mods = it.mods.map((m) => ({ k: m.k, v: scaleV(m.v, 1.3) }));
+      it.legend = pick(legPool());
+    }
+    rebase(it);
+    while (it.mods.length < affixTarget(it)) it.mods.push(rollAffix(it));
+    renameItem(it);
+  }
+  function temper(it) {
+    it.ilvl = G.floor;
+    rebase(it);
+    for (const m of it.mods) {
+      const fresh = scaleV(AFXM[m.k].roll(it.ilvl), it.rar >= 3 ? 1.3 : 1);
+      if (fresh > m.v) m.v = fresh;
+    }
+  }
+  let shopTab = 'buy',
+    shopSel = null;
+  function openShop() {
+    state = 'shop';
+    atkHeld = false;
+    stick.id = null;
+    shopSel = null;
+    renderShop();
+    show('sShop');
+    sfx('pick');
+  }
+  function closeShop() {
+    hide('sShop');
+    state = 'play';
+    saveRun();
+  }
+  function shopItem() {
+    if (!shopSel) return null;
+    if (shopSel.src === 'stock') return G.merchant.stock[shopSel.k] || null;
+    if (shopSel.src === 'bag') return P.bag[shopSel.k] || null;
+    return P.eq[shopSel.k] || null;
+  }
+  const isSel = (src, k) => shopSel && shopSel.src === src && shopSel.k === k;
+  function bagGrid(src = 'bag') {
+    return `<div class="bagg">${Array.from({ length: 24 }, (_, i) => (P.bag[i] ? slotHtml(P.bag[i], `data-src="${src}" data-k="${i}"`, isSel(src, i)) : '<div class="slot"></div>')).join('')}</div>`;
+  }
+  function priceBtn(label, cost, act, extra = '') {
+    const can = P.gold >= cost;
+    return `<button class="btn sm${can ? '' : ' alt'}" data-act="${act}" ${extra} ${can ? '' : 'disabled'}>${label} · ${fmt(cost)} oro</button>`;
+  }
+  function renderShop() {
+    const it = shopItem();
+    let grid = '',
+      detail = '',
+      foot = '';
+    if (shopTab === 'buy') {
+      grid = `<div class="bagg">${G.merchant.stock.map((x, i) => (x ? slotHtml(x, `data-src="stock" data-k="${i}"`, isSel('stock', i)) : '<div class="slot"></div>')).join('')}</div>`;
+      foot = `<div class="row">${P.potions < P.s.potMax ? priceBtn(`Poción (${P.potions}/${P.s.potMax})`, potPrice(), 'pot') : `<button class="btn sm alt" disabled>Pociones al máximo (${P.potions}/${P.s.potMax})</button>`}</div>`;
+      if (it)
+        detail = `<div class="tip">${itemTip(it)}${cmpHtml(it)}</div><div class="row">${P.bag.length >= 24 ? '<button class="btn sm alt" disabled>Bolsa llena</button>' : priceBtn('Comprar', buyPrice(it), 'buy')}</div>`;
+      else detail = '<p class="hint">Toca un objeto para ver qué cambia en tu personaje.</p>';
+    } else if (shopTab === 'sell') {
+      grid = bagGrid();
+      const low = P.bag.filter((x) => x.rar <= 1).reduce((a, x) => a + sellPrice(x), 0);
+      foot = `<div class="row"><button class="btn sm alt" data-act="sellLow" ${low ? '' : 'disabled'}>Vender comunes y mágicos · +${low} oro</button></div>`;
+      if (it)
+        detail = `<div class="tip">${itemTip(it)}</div><div class="row"><button class="btn sm" data-act="sell">Vender · +${sellPrice(it)} oro</button></div>`;
+      else detail = '<p class="hint">El mercader paga más que desguazar.</p>';
+    } else {
+      grid = `<div class="sub hint" style="text-align:left">Equipado</div><div class="bagg">${SLOTS.map((sl) => (P.eq[sl] ? slotHtml(P.eq[sl], `data-src="eq" data-k="${sl}"`, isSel('eq', sl), null) : `<div class="slot">${SLOTN[sl]}</div>`)).join('')}</div><div class="sub hint" style="text-align:left">Bolsa</div>${bagGrid()}`;
+      if (it) {
+        const acts = [];
+        if (it.mods.length)
+          acts.push(
+            `<div class="hint" style="text-align:left">Volver a tirar un afijo (elige cuál):</div>` +
+              it.mods
+                .map((m, i) =>
+                  priceBtn(
+                    'Cambiar «' + AFXM[m.k].lab(m.v) + '»',
+                    rerollCost(it),
+                    'reroll',
+                    `data-i="${i}"`
+                  )
+                )
+                .join('')
+          );
+        if (it.rar < 3)
+          acts.push(priceBtn('Subir a ' + RAR[it.rar + 1].toLowerCase(), upRarCost(it), 'uprar'));
+        if (it.rar >= 3) {
+          if (it.ilvl < G.floor)
+            acts.push(priceBtn('Templar al nivel ' + G.floor, temperCost(it), 'temper'));
+          acts.push(priceBtn('Reforjar el poder legendario', reforgeCost(), 'reforge'));
+        }
+        detail = `<div class="tip">${itemTip(it, shopSel.src === 'eq')}</div><div class="fact">${acts.join('')}</div>`;
+      } else
+        detail =
+          '<p class="hint">Elige un objeto. Puedes cambiar un afijo, subir su rareza o, si es legendario, templarlo al nivel del piso y reforjar su poder.</p>';
+    }
+    $('#shopBody').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h2 style="text-align:left">Mercader</h2><span style="color:var(--gold);font-variant-numeric:tabular-nums;font-weight:700">${fmt(P.gold)} oro</span></div>
+      <div class="tabs">${[
+        ['buy', 'Comprar'],
+        ['sell', 'Vender'],
+        ['forge', 'Forja'],
+      ]
+        .map(
+          ([k, n]) => `<button data-tab="${k}" class="${shopTab === k ? 'on' : ''}">${n}</button>`
+        )
+        .join('')}</div>
+      <div class="pnl">${detail}${grid}${foot}</div>
+      <button class="btn" data-act="close">Seguir explorando</button>`;
+    paintIcons($('#shopBody'), G.merchant.stock.concat(P.bag, Object.values(P.eq)));
+  }
+  function forgeDelta(fn) {
+    const before = dps(P.s),
+      hb = P.s.maxHp;
+    fn();
+    refreshStats();
+    const dd = dps(P.s) - before,
+      dh = P.s.maxHp - hb;
+    if (Math.abs(dd) >= 0.5 || Math.abs(dh) >= 1)
+      toast(
+        `Daño/s ${dd >= 0 ? '+' : ''}${fmt(dd)} · Vida ${dh >= 0 ? '+' : ''}${dh}`,
+        dd + dh * 0.3 >= 0 ? '#7fe07f' : '#ff7070'
+      );
+  }
+  $('#shopBody').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t || t.disabled) return;
+    if (t.dataset.tab) {
+      shopTab = t.dataset.tab;
+      shopSel = null;
+      renderShop();
+      return;
+    }
+    if (t.dataset.src) {
+      const k = t.dataset.src === 'eq' ? t.dataset.k : +t.dataset.k;
+      shopSel = isSel(t.dataset.src, k) ? null : { src: t.dataset.src, k };
+      renderShop();
+      return;
+    }
+    const act = t.dataset.act,
+      it = shopItem();
+    const pay = (c) => {
+      if (P.gold < c) return false;
+      P.gold -= c;
+      sfx('gold');
+      return true;
+    };
+    if (act === 'close') return closeShop();
+    if (act === 'pot' && P.potions < P.s.potMax && pay(potPrice())) P.potions++;
+    else if (act === 'buy' && it && P.bag.length < 24 && pay(buyPrice(it))) {
+      P.bag = P.bag.concat([it]);
+      G.merchant.stock[shopSel.k] = null;
+      shopSel = null;
+      if (it.rar >= 3) P.legends++;
+    } else if (act === 'sell' && it) {
+      P.gold += sellPrice(it);
+      P.bag = P.bag.filter((x) => x !== it);
+      shopSel = null;
+      sfx('gold');
+    } else if (act === 'sellLow') {
+      let g = 0;
+      P.bag = P.bag.filter((x) => (x.rar <= 1 ? ((g += sellPrice(x)), false) : true));
+      P.gold += g;
+      shopSel = null;
+      sfx('gold');
+    } else if (act === 'reroll' && it && pay(rerollCost(it))) {
+      const i = +t.dataset.i,
+        old = it.mods[i];
+      forgeDelta(() => {
+        const nm = rollAffix(
+          Object.assign({}, it, { mods: it.mods.filter((_, j) => j !== i) }),
+          old.k
+        );
+        it.mods = it.mods.map((m, j) => (j === i ? nm : m));
+        it.rr = (it.rr || 0) + 1;
+        if (it.rar === 1 && i === 0) renameItem(it);
+      });
+      sfx('cast');
+    } else if (act === 'uprar' && it && it.rar < 3 && pay(upRarCost(it))) {
+      forgeDelta(() => upgradeRarity(it));
+      sfx(it.rar >= 3 ? 'leg' : 'lvl');
+      if (it.rar >= 3) P.legends++;
+    } else if (act === 'temper' && it && pay(temperCost(it))) {
+      forgeDelta(() => temper(it));
+      sfx('lvl');
+    } else if (act === 'reforge' && it && pay(reforgeCost())) {
+      forgeDelta(() => {
+        const opts2 = legPool().filter((k) => k !== it.legend);
+        it.legend = pick(opts2.length ? opts2 : legPool());
+        renameItem(it);
+      });
+      sfx('leg');
+    }
+    renderShop();
   });
 
   /* ================= menús ================= */
@@ -4999,6 +5327,9 @@
     recalc,
     levelUp,
     update: (dt) => update(dt, dt),
+    openShop,
+    closeShop,
+    doInteract,
     isUpgrade,
     hitsWall,
     get meta() {
