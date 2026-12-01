@@ -216,6 +216,26 @@
   #bossb i {
     background: linear-gradient(#ff7a3a, #8f2410);
   }
+  #evbox {
+    position: absolute;
+    left: 50%;
+    top: calc(52px + var(--st));
+    transform: translateX(-50%);
+    width: min(44vw, 300px);
+    text-align: center;
+    pointer-events: none;
+    font-size: 13px;
+    font-weight: 700;
+    color: #ffcf5a;
+    text-shadow: 0 1px 3px #000;
+  }
+  #evb {
+    height: 6px;
+    margin-top: 3px;
+  }
+  #evb i {
+    background: linear-gradient(90deg, #ffcf5a, #d0304a);
+  }
   #actions {
     position: absolute;
     right: calc(14px + var(--sr));
@@ -331,7 +351,7 @@
   #toast {
     position: absolute;
     left: 50%;
-    top: calc(64px + var(--st));
+    top: calc(90px + var(--st));
     transform: translateX(-50%);
     display: flex;
     flex-direction: column;
@@ -970,6 +990,10 @@
       <div id="bossn"></div>
       <div class="bar" id="bossb"><i></i></div>
     </div>
+    <div id="evbox" hidden>
+      <div id="evt"></div>
+      <div class="bar" id="evb"><i></i></div>
+    </div>
     <div id="tr">
       <canvas id="mini" width="184" height="184"></canvas>
       <div class="tbtns">
@@ -1056,6 +1080,15 @@
 
   <div id="sInv" class="screen" hidden>
     <div class="inv" id="invBody"></div>
+  </div>
+
+  <div id="sEvent" class="screen clear" hidden>
+    <div class="wrap">
+      <div class="eyebrow" id="evEy"></div>
+      <h2 id="evT"></h2>
+      <p class="rules" id="evD"></p>
+      <div class="cards" id="evC"></div>
+    </div>
   </div>
 
   <div id="sShop" class="screen" hidden>
@@ -1905,6 +1938,7 @@
       const u = UPM[id];
       if (u && u.f) u.f(s, p.ups[id]);
     }
+    for (const b of p.boons || []) if (!b.until || (p.floor || 1) <= b.until) BOON[b.id].f(s);
     if (s.legend.vamp) {
       s.leech += 0.06;
       s.regen *= 1.5;
@@ -2485,6 +2519,15 @@
         G.merchant.stock.push(makeItem(pick(SLOTS.concat(['arma'])), floor, r, P.cls));
       }
     }
+    if (floor >= 2 && !boss && R() < 0.5) {
+      const rooms = map.rooms.filter((rm, i) => i > 0 && rm !== sr);
+      if (rooms.length) {
+        const rm = rooms[Math.floor(R() * rooms.length)];
+        const type = EVT_TYPES[Math.floor(R() * EVT_TYPES.length)];
+        G.event = { type, x: (rm.cx + 0.5) * T, y: (rm.cy + 0.5) * T, state: 'idle' };
+      }
+    }
+    refreshStats();
     P.potions = Math.min(P.s.potMax, P.potions + (fresh ? 0 : 1));
     updateExplored(true);
     saveRun();
@@ -2516,6 +2559,7 @@
       mu: P.mu,
       revives: P.revives,
       shards: P.shards,
+      boons: P.boons,
     });
   }
   function loadRun(d) {
@@ -2538,6 +2582,7 @@
     P.mu = d.mu || {};
     P.revives = d.revives || 0;
     P.shards = d.shards || 0;
+    P.boons = d.boons || [];
     itemSeq = Math.max(itemSeq, d.itemSeq || 1);
     P.s = recalc(P);
     P.hp = Math.max(1, (d.hpFrac || 1) * P.s.maxHp);
@@ -2780,6 +2825,7 @@
     let d = ((dmg * K) / (K + armor)) * rand(0.9, 1.1);
     if (P.s.legend.bulwark) d *= 0.82;
     if (P.ups.colossus) d *= 0.88;
+    if ((P.boons || []).some((b) => b.id === 'pGreed')) d *= 1.1;
     if (P.ward > 0) {
       const a = Math.min(P.ward, d);
       P.ward -= a;
@@ -3827,6 +3873,7 @@
         toast('¡Cofre abierto!', '#e6bd4f');
       }
     }
+    if (G.event) eventTick(dt);
     // escalera
     const nearSt = dist(P, G.stairs) < 40;
     const act = getInteract(nearSt);
@@ -4103,16 +4150,323 @@
   const IACT_LABEL = {
     stairs: () => 'Descender al piso ' + (G.floor + 1),
     shop: () => 'Hablar con el mercader',
+    event: () => EVT[G.event.type].act,
   };
   function getInteract(nearSt) {
     if (nearSt && G.stairsOpen) return 'stairs';
     if (G.merchant && dist(P, G.merchant) < 60) return 'shop';
+    if (G.event && G.event.state === 'idle' && dist(P, G.event) < 60) return 'event';
     return null;
   }
   function doInteract() {
     if (state !== 'play') return;
     if (G.act === 'stairs') descend();
     else if (G.act === 'shop') openShop();
+    else if (G.act === 'event') openEvent();
+  }
+
+  /* ================= eventos ================= */
+  const BOON = {
+    bWrath: { n: 'Ira divina', d: '+30% de daño', f: (s) => (s.dmgPct += 0.3) },
+    bSwift: {
+      n: 'Pies alados',
+      d: '+25% de vel. de movimiento y +15% de vel. de ataque',
+      f: (s) => {
+        s.spdPct += 0.25;
+        s.apsPct += 0.15;
+      },
+    },
+    bAegis: {
+      n: 'Égida sagrada',
+      d: '+40 de armadura y +4 de vida por segundo',
+      f: (s) => {
+        s.armor += 40;
+        s.regen += 4;
+      },
+    },
+    pBlood: {
+      n: 'Pacto de sangre',
+      d: '+15% de daño, pero -10% de vida máxima',
+      f: (s) => {
+        s.dmgPct += 0.15;
+        s.hpPct -= 0.1;
+      },
+    },
+    pIron: {
+      n: 'Pacto de hierro',
+      d: '+25% de vida máxima, pero -10% de vel. de ataque',
+      f: (s) => {
+        s.hpPct += 0.25;
+        s.apsPct -= 0.1;
+      },
+    },
+    pGreed: {
+      n: 'Pacto de avaricia',
+      d: '+40% de hallazgo mágico y +25% de oro, pero los enemigos te hacen un 10% más de daño',
+      f: (s) => {
+        s.mf += 0.4;
+        s.goldPct += 0.25;
+      },
+    },
+    pAltar: { n: 'Ofrenda de sangre', d: '-15% de vida máxima', f: (s) => (s.hpPct -= 0.15) },
+  };
+  const EVT = {
+    shrine: {
+      n: 'Santuario',
+      col: '#ffe08a',
+      act: 'Rezar en el santuario',
+      warn: 'Sientes un santuario cerca.',
+    },
+    cursed: {
+      n: 'Cofre maldito',
+      col: '#c84cff',
+      act: 'Abrir el cofre maldito',
+      warn: 'Un cofre maldito susurra en la oscuridad.',
+    },
+    altar: {
+      n: 'Altar de sangre',
+      col: '#ff3b4a',
+      act: 'Tocar el altar de sangre',
+      warn: 'Hueles sangre fresca: hay un altar cerca.',
+    },
+    challenge: {
+      n: 'Desafío',
+      col: '#ffb040',
+      act: 'Aceptar el desafío',
+      warn: 'Un estandarte de desafío ondea cerca.',
+    },
+    traveler: {
+      n: 'Viajero herido',
+      col: '#8fe0a0',
+      act: 'Hablar con el viajero',
+      warn: 'Oyes a alguien pedir ayuda.',
+    },
+  };
+  const EVT_TYPES = Object.keys(EVT);
+  let evChoices = [];
+  function addBoon(id, until) {
+    P.boons = (P.boons || []).concat([{ id, until }]);
+    refreshStats();
+  }
+  function openEvent() {
+    const ev = G.event,
+      f = G.floor;
+    let ey = EVT[ev.type].n,
+      title = '',
+      text = '';
+    evChoices = [];
+    const leave = { n: 'Marcharse', d: 'Dejarlo para más tarde.', fn: () => {} };
+    if (ev.type === 'shrine') {
+      const tb = pick(['bWrath', 'bSwift', 'bAegis']),
+        pb = pick(['pBlood', 'pIron', 'pGreed']);
+      title = 'Un santuario olvidado';
+      text =
+        'La piedra todavía guarda poder. Puedes pedir una bendición breve o sellar un pacto que dura toda la partida.';
+      evChoices = [
+        {
+          n: BOON[tb].n,
+          d: BOON[tb].d + ' durante este piso y los 2 siguientes.',
+          fn: () => addBoon(tb, f + 2),
+          done: 1,
+        },
+        {
+          n: BOON[pb].n,
+          d: BOON[pb].d + '. Dura toda la partida.',
+          fn: () => addBoon(pb, 0),
+          done: 1,
+          curse: 1,
+        },
+        leave,
+      ];
+    } else if (ev.type === 'cursed') {
+      title = 'Cofre maldito';
+      text =
+        'Las cadenas tiemblan. Si lo abres, el Abismo enviará una oleada. Sobrevive y el botín será tuyo.';
+      evChoices = [
+        {
+          n: 'Abrirlo',
+          d: 'Desata una oleada de enemigos con un campeón.',
+          fn: startWave,
+          curse: 1,
+        },
+        leave,
+      ];
+    } else if (ev.type === 'altar') {
+      title = 'Altar de sangre';
+      text =
+        'Una voz te ofrece un objeto legendario a cambio de una parte de tu vida. El sacrificio dura toda la partida.';
+      evChoices = [
+        {
+          n: 'Sacrificar',
+          d: 'Pierdes un 15% de vida máxima para siempre y recibes un objeto legendario.',
+          curse: 1,
+          done: 1,
+          fn: () => {
+            addBoon('pAltar', 0);
+            dropItem(ev.x, ev.y + 30, 3, f + 1);
+            burst(ev.x, ev.y, '#ff3b4a', 40, 220);
+            sfx('leg');
+          },
+        },
+        leave,
+      ];
+    } else if (ev.type === 'challenge') {
+      const n = 8 + Math.floor(f / 2),
+        secs = 30;
+      title = 'Desafío del estandarte';
+      text = `Mata ${n} enemigos en ${secs} segundos. Aparecerán a tu alrededor al aceptar.`;
+      evChoices = [
+        {
+          n: 'Aceptar',
+          d: 'Recompensa: dos objetos raros o mejores, oro y una esquirla.',
+          fn: () => startChallenge(n, secs),
+        },
+        leave,
+      ];
+    } else {
+      const gc = 25 * f;
+      title = 'Un viajero herido';
+      text = 'Un cartógrafo se apoya contra la pared, sangrando. Promete pagar bien si lo ayudas.';
+      evChoices = [];
+      if (P.potions > 0)
+        evChoices.push({
+          n: 'Darle una poción',
+          d: 'Te devolverá el favor con esquirlas o con oro.',
+          done: 1,
+          fn: () => {
+            P.potions--;
+            if (Math.random() < 0.5) {
+              dropShard(ev.x, ev.y + 24, randi(2, 3));
+              toast('«Toma, las encontré más abajo.»', '#b98cff');
+            } else {
+              dropGold(ev.x, ev.y + 24, Math.round(45 * f * rand(0.9, 1.2)));
+              toast('«Es todo lo que tengo. Gracias.»', '#e6bd4f');
+            }
+          },
+        });
+      if (P.gold >= gc)
+        evChoices.push({
+          n: `Darle ${gc} de oro`,
+          d: 'Te dará 3 esquirlas del Abismo.',
+          done: 1,
+          fn: () => {
+            P.gold -= gc;
+            dropShard(ev.x, ev.y + 24, 3);
+          },
+        });
+      evChoices.push({ n: 'Seguir tu camino', d: 'No tienes nada que darle ahora.', fn: () => {} });
+    }
+    $('#evEy').textContent = ey + ' · Piso ' + f;
+    $('#evT').textContent = title;
+    $('#evD').textContent = text;
+    $('#evC').innerHTML = evChoices
+      .map(
+        (c, i) =>
+          `<button class="card${c.curse ? ' syn' : ''}" data-ev="${i}"><h3>${c.n}</h3><p>${c.d}</p></button>`
+      )
+      .join('');
+    state = 'event';
+    atkHeld = false;
+    stick.id = null;
+    show('sEvent');
+  }
+  $('#evC').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ev]');
+    if (!b || state !== 'event') return;
+    const c = evChoices[+b.dataset.ev];
+    hide('sEvent');
+    state = 'play';
+    if (c.done) G.event.state = 'done';
+    c.fn();
+    saveRun();
+  });
+  function ringSpawn(type, cx, cy, elite) {
+    let x = cx,
+      y = cy;
+    for (let k = 0; k < 8; k++) {
+      const a = Math.random() * TAU,
+        r = rand(110, 220);
+      if (!hitsWall(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 16)) {
+        x = cx + Math.cos(a) * r;
+        y = cy + Math.sin(a) * r;
+        break;
+      }
+    }
+    const m = spawnEnemy(type, x, y, elite);
+    m.aggro = true;
+    m.evt = 1;
+    burst(x, y, '#c84cff', 12, 140);
+    return m;
+  }
+  function floorTypes() {
+    return Object.keys(ET).filter((k) => ET[k].minF <= G.floor);
+  }
+  function startWave() {
+    const ev = G.event,
+      types = floorTypes(),
+      n = 6 + Math.floor(G.floor / 2);
+    ev.state = 'active';
+    ev.kind = 'wave';
+    const aff = rollEliteAffixes(G.floor, Math.random);
+    for (let i = 0; i < n; i++) ringSpawn(pick(types), ev.x, ev.y, i === 0 ? aff : false);
+    banner('Cofre maldito', '¡Sobrevive a la oleada!');
+    shake(0.4);
+    sfx('boom');
+  }
+  function startChallenge(n, secs) {
+    const ev = G.event,
+      types = floorTypes();
+    ev.state = 'active';
+    ev.kind = 'challenge';
+    ev.need = n;
+    ev.k0 = P.kills;
+    ev.left = secs;
+    ev.total = secs;
+    for (let i = 0; i < n + 3; i++) ringSpawn(pick(types), P.x, P.y, false);
+    sfx('cast');
+  }
+  function eventReward(items, shards, gold) {
+    const ev = G.event;
+    for (let i = 0; i < items; i++)
+      dropItem(
+        ev.x + rand(-40, 40),
+        ev.y + rand(-30, 30),
+        Math.max(2, rollRarity(2.5, P.s.mf)),
+        G.floor
+      );
+    if (shards) dropShard(ev.x, ev.y + 20, shards);
+    if (gold) dropGold(ev.x + 10, ev.y + 10, gold);
+  }
+  function eventTick(dt) {
+    const ev = G.event;
+    if (!ev.warned && dist(P, ev) < 320) {
+      ev.warned = 1;
+      toast(EVT[ev.type].warn, EVT[ev.type].col);
+    }
+    if (ev.state !== 'active') return;
+    if (ev.kind === 'wave') {
+      if (!G.enemies.some((e) => e.evt && !e.dead)) {
+        ev.state = 'done';
+        eventReward(2, 2, Math.round(30 * G.floor));
+        if (Math.random() < 0.3) dropItem(ev.x, ev.y - 30, 3, G.floor);
+        banner('Oleada superada', 'El cofre se abre');
+        sfx('leg');
+      }
+    } else if (ev.kind === 'challenge') {
+      ev.left -= dt;
+      const got = P.kills - ev.k0;
+      if (got >= ev.need) {
+        ev.state = 'done';
+        ev.x = P.x;
+        ev.y = P.y;
+        eventReward(2, 1, Math.round(30 * G.floor));
+        banner('Desafío superado', got + ' enemigos');
+        sfx('leg');
+      } else if (ev.left <= 0) {
+        ev.state = 'done';
+        toast('Desafío fallido: se acabó el tiempo', '#ff8f8f');
+      }
+    }
   }
   $('#stairsBtn').addEventListener('click', doInteract);
   function die(cause) {
@@ -4233,6 +4587,22 @@
         `scaleX(${clamp(G.boss.hp / G.boss.maxHp, 0, 1).toFixed(3)})`
       );
     } else setHidden(bb, true);
+    const ev = G.event,
+      eb = $('#evbox');
+    if (ev && ev.state === 'active') {
+      setHidden(eb, false);
+      if (ev.kind === 'challenge') {
+        setT(
+          'evt',
+          `Desafío: ${Math.min(ev.need, P.kills - ev.k0)}/${ev.need} · ${Math.ceil(ev.left)} s`
+        );
+        setS($('#evb i'), 'transform', `scaleX(${clamp(ev.left / ev.total, 0, 1).toFixed(3)})`);
+      } else {
+        const left = G.enemies.filter((e) => e.evt).length;
+        setT('evt', `Oleada del cofre maldito: quedan ${left}`);
+        setS($('#evb i'), 'transform', 'scaleX(1)');
+      }
+    } else setHidden(eb, true);
   }
 
   /* ================= render ================= */
@@ -4435,6 +4805,8 @@
       }
     }
     if (G.merchant) drawMerchant(G.merchant);
+    if (G.event && G.explored[Math.floor(G.event.y / T) * MW + Math.floor(G.event.x / T)])
+      drawEvent(G.event);
     // aliados
     for (const a of G.allies) {
       const k = a.rise > 0 ? 1 - a.rise / 0.4 : 1;
@@ -4624,6 +4996,67 @@
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  function drawEvent(ev) {
+    const c = EVT[ev.type].col,
+      x = ev.x,
+      y = ev.y,
+      on = ev.state !== 'done',
+      pulse = 0.5 + 0.5 * Math.sin(G.t * 3);
+    if (on) {
+      ctx.globalAlpha = 0.35 + 0.25 * pulse;
+      glow(x, y, 60, c);
+      ctx.globalAlpha = 1;
+    }
+    shadow(x, y, 16);
+    ctx.fillStyle = on ? c : '#4a4048';
+    ctx.strokeStyle = on ? c : '#4a4048';
+    ctx.lineWidth = 3;
+    if (ev.type === 'shrine') {
+      ctx.fillRect(x - 12, y - 4, 24, 14);
+      ctx.fillRect(x - 4, y - 26, 8, 24);
+      ctx.fillRect(x - 10, y - 20, 20, 5);
+    } else if (ev.type === 'cursed') {
+      ctx.fillRect(x - 16, y - 10, 32, 22);
+      ctx.fillStyle = '#1a0a22';
+      ctx.fillRect(x - 16, y - 4, 32, 3);
+      ctx.beginPath();
+      ctx.moveTo(x - 18, y - 12);
+      ctx.lineTo(x + 18, y + 14);
+      ctx.moveTo(x + 18, y - 12);
+      ctx.lineTo(x - 18, y + 14);
+      ctx.stroke();
+    } else if (ev.type === 'altar') {
+      ctx.fillRect(x - 16, y - 6, 32, 16);
+      ctx.fillStyle = on ? '#7a0c14' : '#2a2026';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 6, 12, 4, 0, 0, TAU);
+      ctx.fill();
+    } else if (ev.type === 'challenge') {
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y + 12);
+      ctx.lineTo(x - 6, y - 30);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y - 30);
+      ctx.lineTo(x + 18, y - 22);
+      ctx.lineTo(x - 6, y - 14);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(x, y - 6, 9, 0, TAU);
+      ctx.fill();
+      ctx.fillRect(x - 10, y + 2, 20, 10);
+      ctx.fillStyle = '#b02020';
+      ctx.fillRect(x - 3, y + 2, 6, 4);
+    }
+    if (on) {
+      ctx.font = '600 10px "Alegreya Sans",system-ui,sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = c;
+      ctx.fillText(EVT[ev.type].n, x, y - 36);
+    }
   }
   function drawMerchant(m) {
     const bob = Math.sin(G.t * 2) * 1.5;
@@ -5080,6 +5513,18 @@
     for (const c of G.chests)
       if (!c.open && G.explored[Math.floor(c.y / T) * MW + Math.floor(c.x / T)])
         mctx.fillRect((c.x / T) * s - 2, (c.y / T) * s - 2, 4, 4);
+    if (G.event && G.event.state !== 'done') {
+      const ex = (G.event.x / T) * s,
+        ey = (G.event.y / T) * s;
+      mctx.fillStyle = EVT[G.event.type].col;
+      mctx.beginPath();
+      mctx.moveTo(ex, ey - 5);
+      mctx.lineTo(ex + 5, ey);
+      mctx.lineTo(ex, ey + 5);
+      mctx.lineTo(ex - 5, ey);
+      mctx.closePath();
+      mctx.fill();
+    }
     if (G.merchant) {
       mctx.fillStyle = '#7fe0c0';
       mctx.fillRect((G.merchant.x / T) * s - 3, (G.merchant.y / T) * s - 3, 6, 6);
@@ -5797,6 +6242,7 @@
     recalc,
     levelUp,
     update: (dt) => update(dt, dt),
+    openEvent,
     spawnEnemy,
     openShop,
     closeShop,
