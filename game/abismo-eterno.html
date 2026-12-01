@@ -594,6 +594,36 @@
     font-size: 24px;
     color: #ffd9a8;
   }
+  .card.syn {
+    border: 2px solid transparent;
+    background:
+      linear-gradient(#2a1618, #150b0d) padding-box,
+      linear-gradient(135deg, #ffcf5a, #d0304a, #ffcf5a) border-box;
+    box-shadow: 0 0 18px rgba(255, 150, 60, 0.35);
+  }
+  .card.syn h3 {
+    color: #ffcf5a;
+  }
+  .card .tagsyn {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #ff9a5a;
+    font-weight: 700;
+  }
+  .synl {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: left;
+    font-size: 13px;
+  }
+  .synl b {
+    color: var(--bone);
+  }
+  .synl .on {
+    color: #ffcf5a;
+  }
   .card.cs h3 {
     color: #cbbcff;
   }
@@ -1458,6 +1488,120 @@
     },
   ];
   const UPM = Object.fromEntries(UPS.map((u) => [u.id, u]));
+  // sinergias: aparecen como opción especial cuando tienes todas sus piezas
+  const SYN = [
+    {
+      id: 'bloodfrenzy',
+      req: ['crit', 'leech'],
+      n: 'Frenesí sangriento',
+      d: 'Los golpes críticos te curan un 2% de vida.',
+    },
+    {
+      id: 'colossus',
+      req: ['vit', 'arm'],
+      n: 'Coloso',
+      d: '+15% de vida y recibes un 12% menos de daño.',
+      f: (s) => (s.hpPct += 0.15),
+    },
+    {
+      id: 'hurricane',
+      req: ['aps', 'spd'],
+      n: 'Huracán',
+      d: '+15% de velocidad de ataque y de movimiento.',
+      f: (s) => {
+        s.apsPct += 0.15;
+        s.spdPct += 0.15;
+      },
+    },
+    {
+      id: 'deathblow',
+      req: ['cdmg', 'str'],
+      n: 'Golpe de gracia',
+      d: '+40% de daño crítico y +10% de daño.',
+      f: (s) => {
+        s.critDmg += 0.4;
+        s.dmgPct += 0.1;
+      },
+    },
+    {
+      id: 'eternalEcho',
+      req: ['cdr', 'leg:echo'],
+      n: 'Eco eterno',
+      d: 'Eco del Vacío salta un 50% de las veces.',
+    },
+    {
+      id: 'bloodWhirl',
+      cls: 'barbaro',
+      req: ['whirlT', 'leech'],
+      n: 'Torbellino sangriento',
+      d: 'Cada golpe del Torbellino te cura un 1% de vida.',
+    },
+    {
+      id: 'quake',
+      cls: 'barbaro',
+      req: ['leapD', 'shoutT'],
+      n: 'Terremoto',
+      d: 'El Salto deja una grieta ardiente y acorta 3 s la recarga del Grito.',
+    },
+    {
+      id: 'warlord',
+      cls: 'barbaro',
+      req: ['cleave', 'leg:thorns'],
+      n: 'Señor de la guerra',
+      d: 'El Tajo hace +40% de daño y devuelves el doble de espinas.',
+    },
+    {
+      id: 'steelRain',
+      cls: 'cazador',
+      req: ['multiN', 'pierce'],
+      n: 'Lluvia de acero',
+      d: 'Multidisparo lanza una segunda ráfaga.',
+    },
+    {
+      id: 'minefield',
+      cls: 'cazador',
+      req: ['trapN', 'rollD'],
+      n: 'Campo minado',
+      d: 'La Voltereta deja una trampa explosiva armada.',
+    },
+    {
+      id: 'eternalLegion',
+      cls: 'nigromante',
+      req: ['skelN', 'skelD'],
+      n: 'Legión eterna',
+      d: 'Tus esqueletos estallan al caer (150%) y Alzar esqueleto se recarga al instante.',
+    },
+    {
+      id: 'vampSpear',
+      cls: 'nigromante',
+      req: ['spearD', 'novaR'],
+      n: 'Lanza vampírica',
+      d: 'Cada enemigo que atraviesa la Lanza te cura un 2% de vida.',
+    },
+    {
+      id: 'firestorm',
+      cls: 'hechicera',
+      req: ['meteorD', 'sparkN'],
+      n: 'Tormenta de fuego',
+      d: 'El Meteoro cae dos veces.',
+    },
+    {
+      id: 'absoluteZero',
+      cls: 'hechicera',
+      req: ['frostR', 'blinkC'],
+      n: 'Cero absoluto',
+      d: 'El Teletransporte lanza una Nova de hielo al llegar.',
+    },
+  ];
+  for (const sy of SYN) {
+    sy.syn = 1;
+    UPM[sy.id] = sy;
+  }
+  const reqName = (r) => (r.startsWith('leg:') ? LEG[r.slice(4)].n : UPM[r].n);
+  const hasReq = (p, r) => (r.startsWith('leg:') ? !!p.s.legend[r.slice(4)] : !!p.ups[r]);
+  const synsFor = (p) => SYN.filter((sy) => !sy.cls || sy.cls === p.cls);
+  const synReady = (p) =>
+    synsFor(p).filter((sy) => !p.ups[sy.id] && sy.req.every((r) => hasReq(p, r)));
 
   /* ================= botín ================= */
   const RAR = ['Común', 'Mágico', 'Raro', 'Legendario'];
@@ -2470,6 +2614,10 @@
     let d = s.dmgF * mult * buffMul() * rand(0.9, 1.1);
     const crit = P.nextCrit || Math.random() < s.crit;
     if (crit) d *= 1 + s.critDmg;
+    if (crit && P.ups.bloodfrenzy && (P.bfT || 0) <= G.t) {
+      P.bfT = G.t + 0.15;
+      healP(s.maxHp * 0.02, true);
+    }
     if (P.ups.execute && e.hp < e.maxHp * 0.3) d *= 1 + 0.6 * P.ups.execute;
     if (s.legend.frost && !o.slow) o = Object.assign({}, o, { slow: 1.5 });
     damageEnemy(e, d, crit, o);
@@ -2631,6 +2779,7 @@
     let armor = P.s.armor * (P.buffs.shout > 0 ? 1.5 : 1);
     let d = ((dmg * K) / (K + armor)) * rand(0.9, 1.1);
     if (P.s.legend.bulwark) d *= 0.82;
+    if (P.ups.colossus) d *= 0.88;
     if (P.ward > 0) {
       const a = Math.min(P.ward, d);
       P.ward -= a;
@@ -2644,7 +2793,8 @@
     shake((d / P.s.maxHp) * 2.2 + 0.08);
     text(P.x, P.y - 28, fmt(d), '#ff5555');
     if (hasAff(src, 'vamp') && !src.dead) src.hp = Math.min(src.maxHp, src.hp + d * 1.5);
-    if (P.s.legend.thorns && melee && src && !src.dead) damageEnemy(src, d * 3, false, {});
+    if (P.s.legend.thorns && melee && src && !src.dead)
+      damageEnemy(src, d * (P.ups.warlord ? 6 : 3), false, {});
     if (P.hp > 0 && P.ups.secondWind && !P.swUsed && P.hp < P.s.maxHp * 0.3) {
       P.swUsed = true;
       healP(P.s.maxHp * 0.4);
@@ -2676,6 +2826,12 @@
     if (a.hp <= 0) {
       a.dead = true;
       burst(a.x, a.y, '#ddd', 10);
+      if (P.ups.eternalLegion) {
+        fx('ring', { x: a.x, y: a.y, r: 80, col: '#cfc6e8', dur: 0.3 });
+        for (const e of G.enemies)
+          if (!e.dead && dist(e, a) < 80 + e.r) playerHit(e, 1.5, { aoe: 1 });
+        P.cds[0] = 0;
+      }
     }
   }
 
@@ -2691,7 +2847,7 @@
     const a = P.face;
     if (b === 'cleave') {
       const range = 70 * (1 + 0.25 * (P.ups.cleave || 0)),
-        m = mult * (1 + 0.15 * (P.ups.cleave || 0));
+        m = mult * (1 + 0.15 * (P.ups.cleave || 0)) * (P.ups.warlord ? 1.4 : 1);
       fx('arc', { x: P.x, y: P.y, a, r: range, dur: 0.16, col: '#ffd2a0' });
       let hit = 0;
       for (const e of G.enemies) {
@@ -2820,14 +2976,18 @@
         const a = tgt ? ang(P, tgt) : P.face,
           n = 5 + 2 * (u.multiN || 0);
         P.face = a;
-        for (let k = 0; k < n; k++)
-          shoot(a + (k - (n - 1) / 2) * (1.05 / (n - 1)), 0.8, {
-            spd: 620,
-            r: 5,
-            pierce: u.pierce || 0,
-            kind: 'arrow',
-            col: '#e9dcb8',
-          });
+        const fan = () => {
+          for (let k = 0; k < n; k++)
+            shoot(a + (k - (n - 1) / 2) * (1.05 / (n - 1)), 0.8, {
+              spd: 620,
+              r: 5,
+              pierce: u.pierce || 0,
+              kind: 'arrow',
+              col: '#e9dcb8',
+            });
+        };
+        fan();
+        if (u.steelRain) G.timers.push({ t: 0.2, f: fan });
         P.nextCrit = false;
         break;
       }
@@ -2844,6 +3004,10 @@
         P.inv = 0.32;
         P.nextCrit = true;
         if (u.rollD) healP(P.s.maxHp * 0.06 * u.rollD);
+        if (u.minefield) {
+          G.traps.push({ x: P.x, y: P.y, arm: 0.5, t: 0.5 });
+          while (G.traps.length > 3 + (u.trapN || 0) + 2) G.traps.shift();
+        }
         break;
       }
       case 'trap': {
@@ -2898,16 +3062,9 @@
         shake(0.3);
         break;
       }
-      case 'frost': {
-        const R = 170 * (1 + 0.3 * (u.frostR || 0));
-        fx('ring', { x: P.x, y: P.y, r: R, col: '#9ee6ff', dur: 0.4 });
-        for (const e of G.enemies)
-          if (!e.dead && dist(P, e) < R + e.r) {
-            playerHit(e, 1.5, { aoe: 1, slow: 3, stun: 0.6 + (u.frostR || 0) });
-          }
-        shake(0.25);
+      case 'frost':
+        frostNova(1);
         break;
-      }
       case 'blink': {
         let m = inputVec();
         if (!m.x && !m.y) m = moveDir();
@@ -2923,6 +3080,7 @@
         for (const e of G.enemies)
           if (!e.dead && dist(P, e) < 80 + e.r)
             playerHit(e, 1.2, { aoe: 1, knock: 80, kx: P.x, ky: P.y });
+        if (u.absoluteZero) frostNova(0.8);
         break;
       }
       case 'meteor': {
@@ -2939,6 +3097,17 @@
           m: 5 * (1 + 0.5 * (u.meteorD || 0)),
           burn: 3 + 1.5 * (u.meteorD || 0),
         });
+        if (u.firestorm)
+          G.zones.push({
+            x: x + rand(-50, 50),
+            y: y + rand(-50, 50),
+            r: 120,
+            delay: 1.5,
+            t: 0,
+            kind: 'meteor',
+            m: 5 * (1 + 0.5 * (u.meteorD || 0)),
+            burn: 3 + 1.5 * (u.meteorD || 0),
+          });
         break;
       }
       default:
@@ -2947,11 +3116,20 @@
     if (!ok) return;
     sfx('cast');
     let cd = skillCd(i);
-    if (P.s.legend.echo && Math.random() < 0.3) {
+    if (P.s.legend.echo && Math.random() < (P.ups.eternalEcho ? 0.5 : 0.3)) {
       cd = 0.4;
       text(P.x, P.y - 34, 'Eco', '#c8a8ff');
     }
     P.cds[i] = cd;
+  }
+  function frostNova(scale) {
+    const u = P.ups,
+      R = 170 * (1 + 0.3 * (u.frostR || 0)) * scale;
+    fx('ring', { x: P.x, y: P.y, r: R, col: '#9ee6ff', dur: 0.4 });
+    for (const e of G.enemies)
+      if (!e.dead && dist(P, e) < R + e.r)
+        playerHit(e, 1.5 * scale, { aoe: 1, slow: 3, stun: 0.6 + (u.frostR || 0) });
+    shake(0.25);
   }
   function safeLanding(sx, sy, tx, ty) {
     const steps = 24;
@@ -3221,6 +3399,10 @@
         hitstop = Math.max(hitstop, 0.06);
         sfx('boom');
         burst(P.x, P.y, '#9a8570', 24, 220);
+        if (P.ups.quake) {
+          G.zones.push({ x: P.x, y: P.y, r: 100, t: 0, kind: 'fire', dur: 3, tick: 0 });
+          P.cds[2] = Math.max(0, P.cds[2] - 3);
+        }
       }
     } else if (P.roll) {
       move(P, P.roll.vx * dt, P.roll.vy * dt);
@@ -3244,8 +3426,10 @@
       if (P.whirlTick <= 0) {
         P.whirlTick = 0.25 / (1 + 0.25 * (P.ups.whirlT || 0));
         for (const e of G.enemies)
-          if (!e.dead && dist(P, e) < 88 + e.r)
+          if (!e.dead && dist(P, e) < 88 + e.r) {
             playerHit(e, 0.55, { aoe: 1, knock: 30, kx: P.x, ky: P.y });
+            if (P.ups.bloodWhirl) healP(P.s.maxHp * 0.01, true);
+          }
         fx('ring', { x: P.x, y: P.y, r: 88, col: '#ffd2a0', dur: 0.2, follow: 1 });
         sfx('swing');
       }
@@ -3452,6 +3636,7 @@
           if ((e.x - p.x) ** 2 + (e.y - p.y) ** 2 < (e.r + p.r) ** 2) {
             p.hit.add(e);
             if (p.crit) P.nextCrit = true;
+            if (p.kind === 'spear' && P.ups.vampSpear) healP(P.s.maxHp * 0.02, true);
             playerHit(e, p.mult, {
               knock: p.kind === 'spear' ? 40 : 18,
               kx: p.x - p.vx,
@@ -3867,15 +4052,18 @@
         }
       }
     }
+    const ready = synReady(P);
+    if (ready.length && Math.random() < 0.7) choices[choices.length - 1] = pick(ready);
     const unl = UNLOCK.indexOf(P.level);
     $('#lvEy').textContent =
       'Nivel ' +
       P.level +
       (unl >= 0 ? ' · Nueva habilidad: ' + SK[CLASSES[P.cls].skills[unl]].n : '');
     $('#upList').innerHTML = choices
-      .map(
-        (u) =>
-          `<button class="card${u.cls ? ' cs' : ''}" data-u="${u.id}"><h3>${u.n}</h3><p>${u.d}</p><small>${u.cls ? 'Mejora de ' + CLASSES[u.cls].n : 'Mejora general'}${P.ups[u.id] ? ' · tienes ' + P.ups[u.id] : ''}</small></button>`
+      .map((u) =>
+        u.syn
+          ? `<button class="card syn" data-u="${u.id}"><span class="tagsyn">Mejora sinérgica</span><h3>${u.n}</h3><p>${u.d}</p><small>Combina ${u.req.map(reqName).join(' + ')}</small></button>`
+          : `<button class="card${u.cls ? ' cs' : ''}" data-u="${u.id}"><h3>${u.n}</h3><p>${u.d}</p><small>${u.cls ? 'Mejora de ' + CLASSES[u.cls].n : 'Mejora general'}${P.ups[u.id] ? ' · tienes ' + P.ups[u.id] : ''}</small></button>`
       )
       .join('');
     atkHeld = false;
@@ -5500,11 +5688,25 @@
     $('#pStats').innerHTML =
       `<div><span>Clase</span>${CLASSES[P.cls].n}</div><div><span>Nivel</span>${P.level}</div><div><span>Piso</span>${G.floor}</div><div><span>Muertes</span>${P.kills}</div><div><span>Daño/s</span>${fmt(dps(s))}</div><div><span>Vida</span>${s.maxHp}</div>`;
     const ups = Object.entries(P.ups)
+      .filter(([k]) => UPM[k] && !UPM[k].syn)
       .map(([k, v]) => UPM[k].n + (v > 1 ? ' ×' + v : ''))
       .join(' · ');
-    $('#pSkills').textContent = ups
-      ? 'Mejoras: ' + ups
-      : 'Aún no tienes mejoras. Sube de nivel para elegir.';
+    const active = synsFor(P).filter((sy) => P.ups[sy.id]);
+    const near = synsFor(P).filter((sy) => !P.ups[sy.id] && sy.req.some((r) => hasReq(P, r)));
+    $('#pSkills').innerHTML = `<div class="synl">
+      <div><b>Mejoras:</b> ${ups || 'aún ninguna. Sube de nivel para elegir.'}</div>
+      ${active.length ? `<div><b>Sinergias activas:</b> <span class="on">${active.map((sy) => sy.n).join(' · ')}</span></div>` : ''}
+      ${
+        near.length
+          ? `<div><b>Sinergias cerca:</b></div>${near
+              .map((sy) => {
+                const miss = sy.req.filter((r) => !hasReq(P, r));
+                return `<div>· <span class="on">${sy.n}</span>: ${miss.length ? 'te falta ' + miss.map(reqName).join(' y ') : 'lista, saldrá al subir de nivel'}</div>`;
+              })
+              .join('')}`
+          : '<div>Combina mejoras para desbloquear sinergias.</div>'
+      }
+    </div>`;
     $('#quitHint').hidden = true;
     delete $('#bQuit').dataset.c;
     show('sPause');
