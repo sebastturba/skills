@@ -23,6 +23,7 @@
     --r1: #6f92ff;
     --r2: #f2d45e;
     --r3: #ff8b24;
+    --r4: #ff3b3b;
     --shard: #b98cff;
     --display: 'Grenze Gotisch', 'Iowan Old Style', 'Palatino', serif;
     --body: 'Alegreya Sans', 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif;
@@ -144,6 +145,10 @@
   }
   #info b {
     color: var(--bone);
+    font-weight: 700;
+  }
+  #tmHud {
+    color: #ff7a7a;
     font-weight: 700;
   }
   #info .g {
@@ -564,7 +569,9 @@
     flex: none;
   }
   .cls h3 {
-    font-size: 26px;
+    font-size: clamp(20px, 5.6vw, 26px);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .cls p {
     margin: 0;
@@ -828,6 +835,9 @@
   .q3 {
     color: var(--r3);
   }
+  .q4 {
+    color: var(--r4);
+  }
   .b0 {
     border-color: #6c685f;
   }
@@ -840,6 +850,37 @@
   .b3 {
     border-color: #d16a12;
     box-shadow: 0 0 10px rgba(255, 139, 36, 0.35);
+  }
+  .b4 {
+    border-color: #e0242c;
+    box-shadow: 0 0 12px rgba(255, 59, 59, 0.5);
+  }
+  .tmrow {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .tmrow button {
+    padding: 8px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: #17131a;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .tmrow button.on {
+    color: #ffd0d0;
+    border-color: #e0242c;
+    background: linear-gradient(#4a1418, #22080a);
+  }
+  .tmrow button[disabled] {
+    opacity: 0.4;
+  }
+  .cls .tmb {
+    font-size: 12px;
+    color: #ff9a9a;
   }
   .hint {
     color: var(--dim);
@@ -983,7 +1024,7 @@
       <div id="info">
         <span>Nv <b id="lvl">1</b></span
         ><span>Piso <b id="flr">1</b></span
-        ><span class="g" id="gold">0 oro</span>
+        ><span id="tmHud" hidden></span><span class="g" id="gold">0 oro</span>
       </div>
     </div>
     <div id="bossbox" hidden>
@@ -1065,6 +1106,8 @@
     <div class="wrap">
       <div class="eyebrow">Elige tu clase</div>
       <h2>¿Quién desciende?</h2>
+      <div class="tmrow" id="tmRow"></div>
+      <p class="rules" id="tmDesc"></p>
       <div class="classes" id="classList"></div>
       <button class="btn alt" id="bBackT">Volver</button>
     </div>
@@ -1112,7 +1155,7 @@
 
   <div id="sDead" class="screen" hidden>
     <div class="wrap">
-      <div class="eyebrow">Muerte permanente</div>
+      <div class="eyebrow" id="deadEy">Muerte permanente</div>
       <h2 id="deadT">Has caído</h2>
       <div class="cause" id="deadC"></div>
       <div class="deadstats" id="deadS"></div>
@@ -1637,8 +1680,19 @@
     synsFor(p).filter((sy) => !p.ups[sy.id] && sy.req.every((r) => hasReq(p, r)));
 
   /* ================= botín ================= */
-  const RAR = ['Común', 'Mágico', 'Raro', 'Legendario'];
-  const RCOL = ['#d8d3c6', '#6f92ff', '#f2d45e', '#ff8b24'];
+  const RAR = ['Común', 'Mágico', 'Raro', 'Legendario', 'Ancestral'];
+  const RCOL = ['#d8d3c6', '#6f92ff', '#f2d45e', '#ff8b24', '#ff3b3b'];
+  // niveles de dificultad: se desbloquean al vencer al jefe final del Trono del Abismo
+  const FINAL_FLOOR = 25;
+  const TM = [
+    { n: 'Normal', hp: 1, dmg: 1, aff: 0, loot: 1, shard: 1 },
+    { n: 'Tormento I', hp: 1.7, dmg: 1.35, aff: 1, loot: 1.4, shard: 1.5 },
+    { n: 'Tormento II', hp: 2.6, dmg: 1.7, aff: 1, loot: 1.8, shard: 2 },
+    { n: 'Tormento III', hp: 3.8, dmg: 2.1, aff: 2, loot: 2.3, shard: 2.5 },
+    { n: 'Tormento IV', hp: 5.5, dmg: 2.6, aff: 2, loot: 2.8, shard: 3 },
+  ];
+  const tmOf = () => TM[(P && P.torment) || 0];
+  const ancChance = (t) => (t >= 2 ? 0.12 * (t - 1) : 0);
   const SLOTS = ['arma', 'casco', 'pecho', 'guantes', 'botas', 'anillo', 'amuleto'];
   const SLOTN = {
     arma: 'Arma',
@@ -1845,6 +1899,7 @@
   const scaleV = (v, m) => (Number.isInteger(v) ? Math.round(v * m) : +(v * m).toFixed(3));
   let itemSeq = 1;
   function rollRarity(bonus, mf) {
+    bonus *= tmOf().loot;
     const w = [62, 28 * (1 + mf * 0.5), 12 * (1 + mf) * bonus, 3 * (1 + mf) * bonus];
     let t = w[0] + w[1] + w[2] + w[3],
       r = Math.random() * t;
@@ -1865,7 +1920,7 @@
       if (a) it.base = { k: 'armor', v: Math.round((a[0] + ilvl * a[1]) * rm * rand(0.9, 1.1)) };
     }
     let n =
-      [0, randi(1, 2), randi(3, 4), 4][rar] +
+      [0, randi(1, 2), randi(3, 4), 4, 5][rar] +
       ((slot === 'anillo' || slot === 'amuleto') && rar > 0 ? 1 : 0);
     if (rar === 0 && !it.base) n = 1;
     const pool = AFX.slice();
@@ -1879,14 +1934,10 @@
       j = Math.min(j, pool.length - 1);
       const a = pool.splice(j, 1)[0];
       let v = a.roll(ilvl);
-      if (rar === 3)
-        v =
-          typeof v === 'number' && Number.isInteger(v)
-            ? Math.round(v * 1.3)
-            : +(v * 1.3).toFixed(3);
+      if (rar >= 3) v = scaleV(v, rar === 4 ? 1.5 : 1.3);
       it.mods.push({ k: a.k, v });
     }
-    if (rar === 3) {
+    if (rar >= 3) {
       it.legend = pick(legPool());
       it.name = LEG[it.legend].n;
     } else if (rar === 2) {
@@ -2330,9 +2381,9 @@
     reflect: { n: 'Reflejo de daño', col: '#f2d45e', minF: 6 },
     summon: { n: 'Invocador', col: '#9fe07f', minF: 6 },
   };
-  const eliteAffixCount = (f) => Math.min(3, 1 + (f >= 6 ? 1 : 0) + (f >= 12 ? 1 : 0));
+  const eliteAffixCount = (f) => Math.min(4, 1 + (f >= 6 ? 1 : 0) + (f >= 12 ? 1 : 0) + tmOf().aff);
   function rollEliteAffixes(f, R) {
-    const pool = Object.keys(EAFX).filter((k) => EAFX[k].minF <= f),
+    const pool = Object.keys(EAFX).filter((k) => EAFX[k].minF <= f || (P && P.torment > 0)),
       out = [];
     const n = Math.min(pool.length, eliteAffixCount(f));
     while (out.length < n) {
@@ -2352,8 +2403,8 @@
       x,
       y,
       r: d.r * (elite ? 1.2 : 1),
-      maxHp: d.hp * hpMul(f) * (elite ? 2.4 : 1),
-      dmg: d.dmg * dmgMul(f) * (elite ? 1.25 : 1),
+      maxHp: d.hp * hpMul(f) * (elite ? 2.4 : 1) * tmOf().hp,
+      dmg: d.dmg * dmgMul(f) * (elite ? 1.25 : 1) * tmOf().dmg,
       spd: d.spd * rand(0.92, 1.08) * (elite ? 1.08 : 1),
       xp: Math.round(d.xp * (1 + 0.25 * (f - 1)) * (elite ? 2.5 : 1)),
       elite,
@@ -2398,8 +2449,8 @@
       x,
       y,
       r: 34,
-      maxHp: 900 * hpMul(f),
-      dmg: 30 * dmgMul(f),
+      maxHp: 900 * hpMul(f) * tmOf().hp,
+      dmg: 30 * dmgMul(f) * tmOf().dmg,
       spd: 78,
       xp: Math.round(150 * (1 + 0.3 * (f - 1))),
       atkCd: 2,
@@ -2560,6 +2611,8 @@
       revives: P.revives,
       shards: P.shards,
       boons: P.boons,
+      torment: P.torment || 0,
+      victory: !!P.victory,
     });
   }
   function loadRun(d) {
@@ -2583,6 +2636,8 @@
     P.revives = d.revives || 0;
     P.shards = d.shards || 0;
     P.boons = d.boons || [];
+    P.torment = d.torment || 0;
+    P.victory = !!d.victory;
     itemSeq = Math.max(itemSeq, d.itemSeq || 1);
     P.s = recalc(P);
     P.hp = Math.max(1, (d.hpFrac || 1) * P.s.maxHp);
@@ -2594,6 +2649,7 @@
     P.mu = Object.assign({}, meta.up);
     P.revives = P.mu.revive || 0;
     P.shards = 0;
+    P.torment = Math.min(selTorment, meta.torment.max);
     if (P.mu.magic >= 1) P.eq.arma = makeItem('arma', 1, 1, cls);
     if (P.mu.magic >= 2) P.eq.amuleto = makeItem('amuleto', 1, 1, cls);
     P.s = recalc(P);
@@ -2760,6 +2816,12 @@
       shake(0.8);
       hitstop = 0.15;
       banner('Jefe derrotado', e.d.n);
+      if (f === FINAL_FLOOR && !P.victory) {
+        P.pendingConquer = true;
+        const tryConquer = () =>
+          state === 'play' ? conquer() : G.timers.push({ t: 0.5, f: tryConquer });
+        G.timers.push({ t: 2.2, f: tryConquer });
+      }
     } else {
       const n = e.affN || 0;
       const ich = e.elite ? 0.4 + 0.1 * n : 0.1;
@@ -2790,9 +2852,14 @@
   }
   function dropItem(x, y, rar, ilvl) {
     const slot = pick(SLOTS.concat(['arma']));
+    if (rar === 3 && Math.random() < ancChance(P.torment || 0)) rar = 4;
     const it = makeItem(slot, ilvl, rar, P.cls);
     G.drops.push({ x, y, kind: 'item', item: it, t: 0 });
-    if (rar === 3) {
+    if (rar === 4) {
+      sfx('leg');
+      toast('¡Ha caído un objeto ANCESTRAL!', '#ff3b3b');
+      shake(0.3);
+    } else if (rar === 3) {
       sfx('leg');
       toast('¡Ha caído un objeto legendario!', '#ff8b24');
     }
@@ -2801,6 +2868,7 @@
     G.drops.push({ x, y, kind: 'gold', v, t: 0 });
   }
   function dropShard(x, y, v) {
+    v = Math.max(1, Math.round(v * tmOf().shard));
     G.drops.push({ x, y, kind: 'shard', v, t: 0 });
   }
   function gainShards(v) {
@@ -3844,7 +3912,7 @@
               `${it.name} <span style="color:var(--dim)">(${RAR[it.rar].toLowerCase()})</span>`,
               RCOL[it.rar]
             );
-            if (it.rar === 3) P.legends++;
+            if (it.rar >= 3) P.legends++;
           } else if (!d.warned) {
             d.warned = 1;
             toast('La bolsa está llena. Desguaza objetos para hacer sitio.');
@@ -4133,6 +4201,7 @@
   });
   function descend() {
     if (state !== 'play') return;
+    if (P.pendingConquer && !P.victory) return conquer();
     sfx('lvl');
     setHidden($('#stairsBtn'), true);
     const allies = G.allies.map((a) => ({ ...a }));
@@ -4378,7 +4447,7 @@
     state = 'play';
     if (c.done) G.event.state = 'done';
     c.fn();
-    saveRun();
+    if (!P.dead) saveRun();
   });
   function ringSpawn(type, cx, cy, elite) {
     let x = cx,
@@ -4469,34 +4538,94 @@
     }
   }
   $('#stairsBtn').addEventListener('click', doInteract);
+  function recordBest() {
+    const best = store.get(BEST) || { floor: 0, level: 0 };
+    const rec = P.floor > best.floor || (P.floor === best.floor && P.level > best.level);
+    if (rec) store.set(BEST, { floor: P.floor, level: P.level, cls: P.cls });
+    return { best, rec };
+  }
+  // jefe final del Trono del Abismo vencido: desbloquea el siguiente Tormento
+  function conquer() {
+    if (P.dead || P.victory || state !== 'play') return;
+    P.pendingConquer = false;
+    P.victory = true;
+    const t = P.torment || 0;
+    meta = loadMeta();
+    const prevBest = meta.torment.best[P.cls];
+    meta.torment.best[P.cls] = Math.max(prevBest === undefined ? -1 : prevBest, t);
+    const unlocked = t < 4 && meta.torment.max < t + 1;
+    if (t < 4) meta.torment.max = Math.max(meta.torment.max, t + 1);
+    saveMeta();
+    saveRun();
+    $('#evEy').textContent = 'Trono del Abismo · ' + TM[t].n;
+    $('#evT').textContent = 'Has conquistado el Abismo';
+    $('#evD').textContent =
+      (unlocked ? '¡Se ha desbloqueado ' + TM[t + 1].n + '! ' : '') +
+      'Puedes seguir descendiendo sin fin con este personaje o terminar la partida aquí y guardar la victoria.';
+    evChoices = [
+      {
+        n: 'Seguir descendiendo',
+        d: 'Los pisos siguen sin fin y cada vez más duros.',
+        fn: () => {},
+      },
+      {
+        n: 'Terminar la partida',
+        d: 'Guardas la victoria y vuelves al título.',
+        fn: () => endVictory(),
+      },
+    ];
+    $('#evC').innerHTML = evChoices
+      .map((c, i) => `<button class="card" data-ev="${i}"><h3>${c.n}</h3><p>${c.d}</p></button>`)
+      .join('');
+    state = 'event';
+    atkHeld = false;
+    stick.id = null;
+    sfx('leg');
+    show('sEvent');
+  }
+  function endVictory() {
+    store.del(SAVE);
+    const { best, rec } = recordBest();
+    state = 'dead';
+    P.dead = true;
+    $('#deadEy').textContent = 'Victoria';
+    $('#deadT').textContent = 'El Abismo ha caído';
+    $('#deadC').textContent =
+      CLASSES[P.cls].n + ' conquistó el Trono del Abismo en ' + TM[P.torment || 0].n + '.';
+    fillDeadStats(best, rec);
+    hide('hud');
+    show('sDead');
+  }
+  function fillDeadStats(best, rec) {
+    $('#deadS').innerHTML = [
+      ['Piso', P.floor],
+      ['Nivel', P.level],
+      ['Muertes causadas', P.kills],
+      ['Legendarios', P.legends],
+      ['Oro', P.gold],
+      ['Esquirlas ganadas', P.shards || 0],
+    ]
+      .map((a) => `<div><b>${a[1]}</b><span>${a[0]}</span></div>`)
+      .join('');
+    $('#deadBest').textContent =
+      (rec ? 'Nuevo récord personal' : 'Récord: piso ' + best.floor + ' · nivel ' + best.level) +
+      ' · Tienes ' +
+      meta.shards +
+      ' esquirlas para el Campamento';
+  }
   function die(cause) {
     P.dead = true;
     sfx('die');
     shake(1);
     store.del(SAVE);
-    const best = store.get(BEST) || { floor: 0, level: 0 };
-    const rec = P.floor > best.floor || (P.floor === best.floor && P.level > best.level);
-    if (rec) store.set(BEST, { floor: P.floor, level: P.level, cls: P.cls });
+    const { best, rec } = recordBest();
     burst(P.x, P.y, '#b02020', 60, 260, 1.2, 4);
     setTimeout(() => {
       state = 'dead';
+      $('#deadEy').textContent = 'Muerte permanente' + (P.torment ? ' · ' + TM[P.torment].n : '');
       $('#deadT').textContent = CLASSES[P.cls].n + ' ha caído';
       $('#deadC').textContent = 'Asesinado por ' + cause + ' en el piso ' + P.floor + '.';
-      $('#deadS').innerHTML = [
-        ['Piso', P.floor],
-        ['Nivel', P.level],
-        ['Muertes causadas', P.kills],
-        ['Legendarios', P.legends],
-        ['Oro', P.gold],
-        ['Esquirlas ganadas', P.shards || 0],
-      ]
-        .map((a) => `<div><b>${a[1]}</b><span>${a[0]}</span></div>`)
-        .join('');
-      $('#deadBest').textContent =
-        (rec ? 'Nuevo récord personal' : 'Récord: piso ' + best.floor + ' · nivel ' + best.level) +
-        ' · Tienes ' +
-        meta.shards +
-        ' esquirlas para el Campamento';
+      fillDeadStats(best, rec);
       hide('hud');
       show('sDead');
     }, 1400);
@@ -4569,6 +4698,8 @@
     setS($('#xpb i'), 'transform', `scaleX(${clamp(P.xp / xpNext(P.level), 0, 1).toFixed(3)})`);
     setT('lvl', String(P.level));
     setT('flr', String(G.floor));
+    setHidden($('#tmHud'), !P.torment);
+    if (P.torment) setT('tmHud', TM[P.torment].n);
     setT('gold', fmt(P.gold) + ' oro');
     setT('potn', String(P.potions));
     for (let i = 0; i < 3; i++) {
@@ -4792,13 +4923,13 @@
         const it = d.item,
           col = RCOL[it.rar];
         if (it.rar >= 1) {
-          const hgt = it.rar === 3 ? 150 : it.rar === 2 ? 90 : 50;
+          const hgt = it.rar >= 3 ? 150 + (it.rar - 3) * 40 : it.rar === 2 ? 90 : 50;
           const g = ctx.createLinearGradient(0, d.y - hgt, 0, d.y);
           g.addColorStop(0, 'rgba(0,0,0,0)');
           g.addColorStop(1, col);
           ctx.globalAlpha = 0.35 + 0.15 * Math.sin(G.t * 3);
           ctx.fillStyle = g;
-          ctx.fillRect(d.x - (it.rar === 3 ? 5 : 3), d.y - hgt, it.rar === 3 ? 10 : 6, hgt);
+          ctx.fillRect(d.x - (it.rar >= 3 ? 5 : 3), d.y - hgt, it.rar >= 3 ? 10 : 6, hgt);
           ctx.globalAlpha = 1;
         }
         drawItemIcon(ctx, it, d.x, d.y + bob, 16);
@@ -5645,7 +5776,7 @@
       if (it) drawItemIcon(c2, it, 30, 30, 26);
     });
   }
-  const salvageVal = (it) => Math.round((2 + it.ilvl) * [1, 3, 8, 25][it.rar]);
+  const salvageVal = (it) => Math.round((2 + it.ilvl) * [1, 3, 8, 25, 60][it.rar]);
   $('#invBody').addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
@@ -5744,7 +5875,7 @@
         break;
       }
     let v = a.roll(it.ilvl);
-    if (it.rar >= 3) v = scaleV(v, 1.3);
+    if (it.rar >= 3) v = scaleV(v, it.rar === 4 ? 1.5 : 1.3);
     return { k: a.k, v };
   }
   function rebase(it) {
@@ -5774,7 +5905,7 @@
     it.ilvl = G.floor;
     rebase(it);
     for (const m of it.mods) {
-      const fresh = scaleV(AFXM[m.k].roll(it.ilvl), it.rar >= 3 ? 1.3 : 1);
+      const fresh = scaleV(AFXM[m.k].roll(it.ilvl), it.rar === 4 ? 1.5 : it.rar === 3 ? 1.3 : 1);
       if (fresh > m.v) m.v = fresh;
     }
   }
@@ -5981,13 +6112,43 @@
     c.fill();
     c.restore();
   }
+  let selTorment = 0;
+  function renderTorment() {
+    meta = loadMeta();
+    selTorment = Math.min(selTorment, meta.torment.max);
+    $('#tmRow').innerHTML = TM.map(
+      (t, i) =>
+        `<button data-tm="${i}" class="${i === selTorment ? 'on' : ''}" ${i > meta.torment.max ? 'disabled' : ''}>${t.n}</button>`
+    ).join('');
+    const t = TM[selTorment];
+    $('#tmDesc').textContent =
+      selTorment === 0
+        ? meta.torment.max
+          ? 'Dificultad normal.'
+          : 'Vence al jefe del piso ' +
+            FINAL_FLOOR +
+            ' (Trono del Abismo) para desbloquear Tormento I.'
+        : `Enemigos con ${Math.round(t.hp * 100)}% de vida y ${Math.round(t.dmg * 100)}% de daño, élites con +${t.aff} afijo${t.aff > 1 ? 's' : ''}, botín raro ${t.loot}× más probable, ${t.shard}× esquirlas.` +
+          (selTorment >= 2 ? ' Pueden caer objetos Ancestrales.' : '');
+  }
+  $('#tmRow').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tm]');
+    if (!b || b.disabled) return;
+    selTorment = +b.dataset.tm;
+    renderTorment();
+  });
   function renderClasses() {
+    renderTorment();
+    const bestTm = (k) => {
+      const v = meta.torment.best[k];
+      return v === undefined ? '' : `<span class="tmb">Completado: ${TM[v].n}</span>`;
+    };
     $('#classList').innerHTML = Object.entries(CLASSES)
       .map(
         ([k, c]) => `<button class="cls" data-c="${k}">
     <div class="top"><canvas width="96" height="96" data-ci="${k}"></canvas><h3 style="color:${c.col}">${c.n}</h3></div>
     <p>${c.d}</p>
-    <div class="st"><span>Vida ${c.hp}</span><span>Armadura ${c.armor}</span><span>Ataque ${c.aps}/s</span></div>
+    <div class="st"><span>Vida ${c.hp}</span><span>Armadura ${c.armor}</span><span>Ataque ${c.aps}/s</span></div>${bestTm(k)}
     <ul><li>${BASICN[c.basic]} <span>· ataque básico</span></li>${c.skills.map((s, i) => `<li>${SK[s].n} <span>· nivel ${UNLOCK[i]}</span></li>`).join('')}</ul></button>`
       )
       .join('');
@@ -6242,6 +6403,7 @@
     recalc,
     levelUp,
     update: (dt) => update(dt, dt),
+    conquer,
     openEvent,
     spawnEnemy,
     openShop,
