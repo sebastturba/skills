@@ -2809,7 +2809,7 @@
         dropItem(e.x + rand(-40, 40), e.y + rand(-40, 40), r, f + 1);
       }
       dropGold(e.x, e.y, Math.round(60 * f * rand(0.8, 1.2)));
-      dropShard(e.x, e.y + 20, 4 + 2 * Math.floor(f / 5));
+      dropShard(e.x, e.y + 20, 4 + Math.floor(f / 5));
       G.stairsOpen = true;
       G.boss = null;
       toast('El jefe ha caído. La escalera está abierta.', '#ffb070');
@@ -2828,7 +2828,7 @@
       const rb = e.elite ? 2 + 0.5 * n : 1;
       if (Math.random() < ich) dropItem(e.x, e.y, rollRarity(rb, mf), f);
       if (e.elite && Math.random() < 0.3) dropItem(e.x + 10, e.y, rollRarity(rb, mf), f);
-      if (e.elite && Math.random() < 0.3 + 0.12 * n) dropShard(e.x - 10, e.y, n >= 3 ? 2 : 1);
+      if (e.elite && Math.random() < 0.2 + 0.06 * n) dropShard(e.x - 10, e.y, 1);
       if (hasAff(e, 'explode'))
         G.zones.push({
           x: e.x,
@@ -2865,6 +2865,9 @@
     }
   }
   function dropGold(x, y, v) {
+    // las cantidades se escriben proporcionales al piso; aquí la curva se aplana en los pisos
+    // altos (más oro al principio, menos sobrante después) para que el mercader siga siendo útil
+    v = Math.max(1, Math.round((v * (1.5 + 0.55 * G.floor)) / G.floor));
     G.drops.push({ x, y, kind: 'gold', v, t: 0 });
   }
   function dropShard(x, y, v) {
