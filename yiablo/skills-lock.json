@@ -1,0 +1,27 @@
+{
+  "skills": {
+    "game-dev-reference": {
+      "commit": "b0fc9e2358eda206570a01f4e016e0ead277233e",
+      "computedHash": "e69635c135037def59d12ab4030e06f35e59acb1fa88eab424e2fc5ca7b3be01",
+      "skillName": "game-development",
+      "skillPath": "cli-tool/components/skills/creative-design/game-development/SKILL.md",
+      "source": "davila7/claude-code-templates",
+      "sourceType": "github"
+    },
+    "game-development": {
+      "commit": "286110ba21ec88c52ba7f59a69d5bbe4c0d18cc5",
+      "computedHash": "d2b8038854fd3641f324f96a11a4bccb4594c17cd010563efe944174a0ee3900",
+      "skillPath": "skills/game-development/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "phaser": {
+      "commit": "53676bd2a524989745ce7cbd4128c17e8a20dd3d",
+      "computedHash": "623a157e5b5a663fd28c73f43753ce45d1aaa0ca879525e7755dd4805167456a",
+      "skillPath": "skills/phaser/SKILL.md",
+      "source": "opusgamelabs/game-creator",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
