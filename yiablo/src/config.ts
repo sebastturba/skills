@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { GameScene } from './scenes/GameScene';
+import { TitleScene } from './scenes/TitleScene';
 
 /**
  * El lienzo se dimensiona a píxeles físicos (CSS × dpr) y se muestra con
@@ -27,6 +28,6 @@ export function createGameConfig(parent: HTMLElement, dpr: number): Phaser.Types
     input: { keyboard: false, mouse: false, touch: false },
     disableContextMenu: true,
     banner: false,
-    scene: [BootScene, GameScene],
+    scene: [BootScene, TitleScene, GameScene],
   };
 }

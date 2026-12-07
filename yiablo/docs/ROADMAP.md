@@ -1,41 +1,30 @@
 # Hoja de ruta
 
-## Fase 1: Fundación ✅
+| Fase | Estado | Qué incluye |
+|---|---|---|
+| 1. Fundación | ✅ | Phaser 3 + TS + Vite, escenas, PWA, cámara isométrica, movimiento, colisiones, joystick, HUD |
+| 2. Combate | ✅ | Ataque básico, 22 habilidades, enfriamientos, esquiva, críticos, 5 elementos, resistencias, 7 estados, avisos, barras de vida, animaciones, 14 enemigos (esqueletos, zombis, demonios, arqueros, bestias…), élites con 8 afijos, IA con flow field |
+| 3. RPG | ✅ | 3 clases, XP y niveles, atributos y puntos, 6 rarezas, 12 categorías, poderes legendarios, únicos, inventario, equipo, comparación, recoger/tirar |
+| 4. Progresión | ✅ | Árbol de habilidades visual, 5 zonas, mazmorras por semilla, eventos, 5 jefes con 3 fases, 5 dificultades, 15 misiones, campamento con comercio y forja, autoguardado en 3 ranuras |
+| 5. Presentación | ✅ | Interfaz completa (HUD, paneles, título), efectos visuales, música y efectos procedurales, animaciones por esqueleto, calidad gráfica ajustable |
+| 6. Publicación | ✅ (salvo prueba en iPhone real) | Build, PWA (service worker v1.0.0), pruebas unitarias y partida completa automatizada |
 
-Hecho y probado: proyecto Phaser 3 + TS + Vite, escenas, PWA, cámara isométrica, personaje, movimiento,
-colisiones, joystick, enemigo básico, ataque, HUD inicial.
+## Cómo se ha probado
 
-Adelantado de la Fase 2: esquiva, habilidad con recurso, IA por estados, críticos, resistencias (en el cálculo),
-oleadas, muerte y reinicio.
+- `npm test`: 80 pruebas unitarias (daño, estados, IA, objetos, equipo, progresión, árbol, misiones,
+  botín, guardado, economía del campamento, mazmorras, mundo).
+- `npm run smoke`: Chromium emulando un **iPhone 15 en horizontal** con toques multitáctiles reales:
+  título → crear héroe → campamento → hablar con un PNJ → mapa → mazmorra → combate con joystick y
+  botones → habilidad → subir de nivel → atributos → árbol → equipar con doble toque → jefe (barra y
+  cambio de fase) → botín → portal → guardar y continuar. Después, escritorio con teclado, paneles y muerte.
 
-## Fase 2: Combate (siguiente recomendada)
+## Problemas conocidos y límites
 
-- Zombis (lentos, resistentes), arqueros (a distancia, huyen), bestias (carga), élites con afijos.
-- Estados alterados: sangrado, quemadura, congelación, veneno (los tipos de daño ya existen).
-- Pathfinding (A* sobre `TileMap`): hoy los enemigos se deslizan por las paredes y pueden atascarse tras columnas.
-- Hojas de sprites con animaciones reales (caminar, atacar, morir) por dirección.
-- Audio básico (impactos, golpes) con desbloqueo por toque en iOS.
-
-## Fase 3: RPG
-
-XP y niveles, puntos de atributos, Hechicero y Cazador, objetos con rarezas, inventario, equipo,
-comparación, botín al morir, guardado (IndexedDB).
-
-## Fase 4: Progresión
-
-Árbol de habilidades, misiones, mazmorras de varias salas por semilla, 5 zonas, jefes con fases.
-
-## Fase 5: Presentación · Fase 6: Publicación
-
-Arte definitivo, efectos, música, optimización en dispositivo, despliegue HTTPS y pruebas en Safari iOS real.
-
-## Problemas conocidos y límites de las pruebas
-
-- **No probado en un iPhone real ni en WebKit.** Las pruebas usan Chromium emulando un iPhone 15 en horizontal
-  (tamaño, densidad, toques multitáctiles). Falta confirmarlo en Safari iOS real.
-- **Rendimiento no medido en dispositivo.** En el contenedor de pruebas (sin GPU) da unos 30–40 FPS; no es
-  representativo del iPhone 15, que debería ir mejor, pero hay que medirlo.
-- Los enemigos no tienen pathfinding: pueden quedarse atascados detrás de una columna.
-- Arte provisional generado por código y sin animaciones por fotogramas (balanceo, giros y tintes).
-- El service worker solo se activa sirviendo por HTTPS (o localhost).
-- Sin sonido todavía.
+- **No probado en un iPhone real ni en WebKit/Safari.** Las pruebas usan Chromium emulando el iPhone 15
+  (tamaño, densidad, multitáctil). Antes de darlo por publicado hay que probarlo en Safari iOS.
+- **Rendimiento en dispositivo sin medir.** En el contenedor de pruebas da ~60 FPS, pero no es representativo.
+- La prueba automatizada usa atajos de depuración (`?test=1`) para teletransportarse entre grupos y al
+  jefe; recorrer la mazmorra entera a pie no está cubierto por la prueba automática.
+- El equilibrio (vida de jefes, curva de experiencia, precios) está ajustado a ojo, no con jugadores.
+- El service worker solo funciona servido por HTTPS (o localhost).
+- Multijugador: no implementado (la arquitectura lo permite: simulación pura y entrada abstraída).

@@ -1,133 +1,171 @@
 import { EventBus, Events, type PlayerHealthPayload } from '../core/EventBus';
+import type { BossStatePayload } from '../bosses/Boss';
+import { CLASSES } from '../data/classes';
+import type { HeroData } from '../characters/HeroData';
+import { escapeHtml, el, fmt } from './dom';
 import { ICONS } from './icons';
 
-interface MenuEntry {
-  id: string;
-  icon: keyof typeof ICONS;
-  label: string;
-  phase: string;
+const CLASS_ICON = { warrior: ICONS.sword, sorcerer: ICONS.bolt, hunter: ICONS.arrow } as const;
+const BUFF_NAMES: Record<string, string> = {
+  shrine: 'Santuario',
+  war_cry: 'Grito',
+  battle_cry: 'Grito',
+  fortify: 'Fortificar',
+};
+
+/** Barra con relleno inmediato y «fantasma» que cae con retraso. */
+class Bar {
+  readonly root: HTMLDivElement;
+  private readonly fill: HTMLDivElement;
+  private readonly ghost: HTMLDivElement | null;
+  private readonly txt: HTMLDivElement;
+  private last = -1;
+
+  constructor(parent: HTMLElement, cls: string, ghost = true) {
+    this.root = el('div', `bar ${cls}`, '', parent);
+    this.ghost = ghost ? el('div', 'ghost', '', this.root) : null;
+    this.fill = el('div', 'fill', '', this.root);
+    this.txt = el('div', 'txt', '', this.root);
+  }
+
+  set(cur: number, max: number, text: string | null = null): void {
+    const f = max > 0 ? Math.max(0, Math.min(1, cur / max)) : 0;
+    if (Math.abs(f - this.last) > 0.002) {
+      this.fill.style.transform = `scaleX(${f})`;
+      if (this.ghost) this.ghost.style.transform = `scaleX(${Math.max(f, 0)})`;
+      this.last = f;
+    }
+    const t = text ?? `${fmt(cur)} / ${fmt(max)}`;
+    if (this.txt.textContent !== t) this.txt.textContent = t;
+  }
+
+  color(css: string): void {
+    this.fill.style.background = css;
+  }
 }
 
-/** Accesos del menú. Aún no implementados: se muestran bloqueados, no simulados. */
-const MENU: MenuEntry[] = [
-  { id: 'inventory', icon: 'bag', label: 'Inventario', phase: 'Fase 3' },
-  { id: 'map', icon: 'map', label: 'Mapa', phase: 'Fase 4' },
-  { id: 'skills', icon: 'tree', label: 'Árbol de habilidades', phase: 'Fase 4' },
-];
-
-const TOAST_MS = 1800;
-
 /**
- * Interfaz superpuesta (DOM). Escucha el EventBus; nunca accede a la escena.
+ * Interfaz de juego superior: retrato, barras, mejoras activas, minimapa y
+ * menús, título de zona, barra de jefe, avisos y carteles.
  */
 export class Hud {
-  private readonly root: HTMLDivElement;
-  private readonly healthFill: HTMLDivElement;
-  private readonly healthText: HTMLSpanElement;
-  private readonly resFill: HTMLDivElement;
-  private readonly resText: HTMLSpanElement;
-  private readonly waveText: HTMLDivElement;
-  private readonly toast: HTMLDivElement;
-  private readonly death: HTMLDivElement;
-  private readonly deathStats: HTMLParagraphElement;
-  private toastTimer = 0;
-  private kills = 0;
-  private wave = 0;
+  readonly root: HTMLDivElement;
+  readonly menu: HTMLDivElement;
+  readonly mapSlot: HTMLDivElement;
+  private readonly portrait: HTMLDivElement;
+  private readonly lvl: HTMLSpanElement;
+  private readonly name: HTMLDivElement;
+  private readonly life: Bar;
+  private readonly resource: Bar;
+  private readonly xp: Bar;
+  private readonly buffs: HTMLDivElement;
+  private readonly zone: HTMLDivElement;
+  private readonly boss: HTMLDivElement;
+  private readonly bossBar: Bar;
+  private readonly bossName: HTMLDivElement;
+  private readonly bossMarks: HTMLDivElement;
+  private readonly toasts: HTMLDivElement;
+  private readonly bannerEl: HTMLDivElement;
+  readonly fps: HTMLDivElement;
+  private bossPhases = -1;
+  private zoneTimer = 0;
 
-  constructor(parent: HTMLElement, className: string, resourceName: string) {
-    this.root = document.createElement('div');
+  constructor(parent: HTMLElement) {
+    this.root = el('div', '', '', parent);
     this.root.id = 'hud';
-    this.root.innerHTML = `
-      <div class="status">
-        <div class="portrait" aria-hidden="true">${ICONS.sword}</div>
-        <div class="bars">
-          <div class="name">${className} <span class="lvl">Nv 1</span></div>
-          <div class="bar health"><div class="fill"></div><span class="txt"></span></div>
-          <div class="bar resource" title="${resourceName}"><div class="fill"></div><span class="txt"></span></div>
-        </div>
-      </div>
-      <div class="wave"></div>
-      <div class="menu">${MENU.map(
-        (m) => `<button class="menu-btn locked" data-id="${m.id}" aria-label="${m.label} (bloqueado)">${ICONS[m.icon]}<span class="badge">${ICONS.lock}</span></button>`,
-      ).join('')}</div>
-    `;
-    parent.appendChild(this.root);
+    const status = el('div', 'status', '', this.root);
+    this.portrait = el('div', 'portrait', '', status);
+    this.lvl = el('span', 'lvl', '1', this.portrait);
+    const bars = el('div', 'bars', '', status);
+    this.name = el('div', 'name', '', bars);
+    this.life = new Bar(bars, 'life');
+    this.resource = new Bar(bars, 'resource');
+    this.xp = new Bar(bars, 'xp', false);
+    this.buffs = el('div', 'buffs', '', bars);
 
-    this.healthFill = this.root.querySelector('.health .fill')!;
-    this.healthText = this.root.querySelector('.health .txt')!;
-    this.resFill = this.root.querySelector('.resource .fill')!;
-    this.resText = this.root.querySelector('.resource .txt')!;
-    this.waveText = this.root.querySelector('.wave')!;
+    const tr = el('div', 'topright', '', this.root);
+    this.menu = el('div', 'menubtns', '', tr);
+    this.mapSlot = el('div', '', '', tr);
 
-    for (const btn of this.root.querySelectorAll<HTMLButtonElement>('.menu-btn')) {
-      const entry = MENU.find((m) => m.id === btn.dataset.id)!;
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.showToast(`${entry.label}: llega en la ${entry.phase}`);
-      });
+    this.zone = el('div', 'zone-title', '<h1></h1><p></p>', this.root);
+    this.boss = el('div', 'bossbar hidden', '', this.root);
+    this.bossName = el('div', 'bname', '', this.boss);
+    this.bossBar = new Bar(this.boss, 'boss');
+    this.bossMarks = el('div', 'marks', '', this.bossBar.root);
+    this.toasts = el('div', 'toasts', '', this.root);
+    this.bannerEl = el('div', 'banner', '', this.root);
+    this.fps = el('div', 'fps hidden', '', this.root);
+
+    EventBus.on(Events.PLAYER_HEALTH, (p: PlayerHealthPayload) => {
+      this.life.set(p.current, p.max);
+      this.life.root.classList.toggle('low', p.current / p.max < 0.3);
+    });
+    EventBus.on(Events.PLAYER_RESOURCE, (p: PlayerHealthPayload) => this.resource.set(p.current, p.max));
+    EventBus.on(Events.PLAYER_BUFFS, (list: Array<{ id: string; remaining: number }>) => this.setBuffs(list));
+  }
+
+  setHero(hero: HeroData): void {
+    const cls = CLASSES[hero.classId];
+    this.portrait.innerHTML = CLASS_ICON[hero.classId];
+    this.portrait.appendChild(this.lvl);
+    this.lvl.textContent = String(hero.level);
+    this.name.textContent = `${hero.name} · ${cls.name}`;
+    this.resource.color(`linear-gradient(${cls.resourceColor}, ${cls.resourceColor}99)`);
+  }
+
+  setXp(level: number, xp: number, next: number): void {
+    this.lvl.textContent = String(level);
+    this.xp.set(xp, next, '');
+  }
+
+  private setBuffs(list: Array<{ id: string; remaining: number }>): void {
+    const html = list.map((b) => `<span class="buff">${escapeHtml(BUFF_NAMES[b.id] ?? b.id.replace(/_/g, ' '))} ${Math.ceil(b.remaining / 1000)}s</span>`).join('');
+    if (this.buffs.innerHTML !== html) this.buffs.innerHTML = html;
+  }
+
+  zoneTitle(name: string, sub: string): void {
+    this.zone.querySelector('h1')!.textContent = name;
+    this.zone.querySelector('p')!.textContent = sub;
+    this.zone.classList.add('show');
+    clearTimeout(this.zoneTimer);
+    this.zoneTimer = window.setTimeout(() => this.zone.classList.remove('show'), 3200);
+  }
+
+  setBoss(s: BossStatePayload | null): void {
+    if (!s) {
+      this.boss.classList.add('hidden');
+      this.bossPhases = -1;
+      return;
     }
-
-    this.toast = document.createElement('div');
-    this.toast.className = 'toast';
-    parent.appendChild(this.toast);
-
-    this.death = document.createElement('div');
-    this.death.className = 'death hidden';
-    this.death.innerHTML = `
-      <h1>Has caído</h1>
-      <p class="stats"></p>
-      <button class="rise">Levantarse de nuevo</button>`;
-    this.deathStats = this.death.querySelector('.stats')!;
-    this.death.querySelector('.rise')!.addEventListener('click', () => {
-      this.death.classList.add('hidden');
-      EventBus.emit(Events.GAME_RESTART);
-    });
-    parent.appendChild(this.death);
-
-    EventBus.on(Events.PLAYER_HEALTH, (p: PlayerHealthPayload) => this.setHealth(p.current, p.max));
-    EventBus.on(Events.PLAYER_RESOURCE, (p: PlayerHealthPayload) => this.setResource(p.current, p.max));
-    EventBus.on(Events.WAVE_STARTED, (wave: number) => {
-      this.wave = wave;
-      this.renderWave();
-      this.showToast(`Oleada ${wave}`);
-    });
-    EventBus.on(Events.ENEMY_KILLED, () => {
-      this.kills++;
-      this.renderWave();
-    });
-    EventBus.on(Events.UI_TOAST, (msg: string) => this.showToast(msg));
-    EventBus.on(Events.PLAYER_DIED, () => {
-      this.deathStats.textContent = `Oleada ${this.wave} · ${this.kills} enemigos derrotados`;
-      window.setTimeout(() => this.death.classList.remove('hidden'), 900);
-    });
+    this.boss.classList.remove('hidden');
+    this.bossName.innerHTML = `${escapeHtml(s.name)}<small>${escapeHtml(s.title)} · ${escapeHtml(s.phaseName)}</small>`;
+    this.bossBar.set(s.life, s.maxLife, '');
+    if (this.bossPhases !== 3) {
+      this.bossPhases = 3;
+      this.bossMarks.innerHTML = '<i style="left:66.6%"></i><i style="left:33.3%"></i>';
+    }
   }
 
-  /** Vuelve a cero los contadores al reiniciar la partida. */
-  resetRun(): void {
-    this.kills = 0;
-    this.wave = 0;
-    this.renderWave();
+  toast(msg: string, kind: 'info' | 'warn' | 'event' | 'item' = 'info', color?: string): void {
+    const t = el('div', `toast ${kind}`, '', this.toasts);
+    t.textContent = msg;
+    if (color) {
+      t.style.color = color;
+      t.style.borderColor = color;
+    }
+    while (this.toasts.children.length > 4) this.toasts.firstChild!.remove();
+    setTimeout(() => t.remove(), 2900);
   }
 
-  setHealth(current: number, max: number): void {
-    this.healthFill.style.transform = `scaleX(${Math.max(0, current / max)})`;
-    this.healthText.textContent = `${Math.ceil(current)} / ${max}`;
-    this.root.classList.toggle('low-health', current / max < 0.3);
+  banner(title: string, sub?: string): void {
+    this.bannerEl.innerHTML = '';
+    const d = el('div', '', '', this.bannerEl);
+    el('h2', '', '', d).textContent = title;
+    if (sub) el('p', '', '', d).textContent = sub;
+    setTimeout(() => d.remove(), 3500);
   }
 
-  setResource(current: number, max: number): void {
-    this.resFill.style.transform = `scaleX(${Math.max(0, current / max)})`;
-    this.resText.textContent = `${Math.floor(current)}`;
-  }
-
-  private renderWave(): void {
-    this.waveText.textContent = this.wave > 0 ? `Oleada ${this.wave} · Bajas ${this.kills}` : '';
-  }
-
-  showToast(msg: string): void {
-    this.toast.textContent = msg;
-    this.toast.classList.add('show');
-    window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.toast.classList.remove('show'), TOAST_MS);
+  setVisible(v: boolean): void {
+    this.root.classList.toggle('hidden', !v);
   }
 }

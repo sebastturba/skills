@@ -1,56 +1,69 @@
 import { createInputState, type InputState } from '../input/InputState';
-import { ICONS, type IconName } from './icons';
+import { SKILLS } from '../data/skills';
+import { el } from './dom';
+import { ICONS, icon } from './icons';
 
 /** Radio máximo del recorrido del joystick, en px CSS. */
 const JOY_RADIUS = 52;
 const DEAD_ZONE = 0.14;
 
-export interface ActionButton {
+interface ActionButton {
   el: HTMLButtonElement;
-  cooldown: HTMLDivElement;
+  cd: HTMLDivElement;
   lastFraction: number;
+}
+
+export interface SlotView {
+  id: string | null;
+  cooldown: number;
+  affordable: boolean;
 }
 
 /**
  * Controles táctiles en DOM: joystick dinámico a la izquierda (aparece donde
- * se toca) y botones a la derecha. Usa Pointer Events, así que moverse y
- * atacar a la vez funciona con varios dedos.
+ * se toca), ataque, esquiva, 4 habilidades, poción y botón contextual de
+ * interacción a la derecha. Pointer Events: varios dedos a la vez.
  */
 export class TouchControls {
   readonly state: InputState = createInputState();
   readonly root: HTMLDivElement;
-  readonly buttons = new Map<string, ActionButton>();
+  private readonly buttons = new Map<string, ActionButton>();
   private readonly zone: HTMLDivElement;
   private readonly base: HTMLDivElement;
   private readonly knob: HTMLDivElement;
+  private readonly interactBtn: HTMLButtonElement;
+  private readonly interactText: HTMLSpanElement;
+  private readonly potionCount: HTMLSpanElement;
   private joyPointer: number | null = null;
   private origin = { x: 0, y: 0 };
+  private slotIds: Array<string | null | undefined> = [undefined, undefined, undefined, undefined];
+  private lastInteract: string | null = '';
+  private lastPotions = -1;
 
-  constructor(parent: HTMLElement, skillIcons: (IconName | null)[], skillCosts: (number | null)[]) {
-    this.root = document.createElement('div');
+  constructor(parent: HTMLElement) {
+    this.root = el('div', '', '', parent);
     this.root.id = 'controls';
 
-    this.zone = document.createElement('div');
-    this.zone.className = 'joy-zone';
-    this.base = document.createElement('div');
-    this.base.className = 'joy-base idle';
-    this.knob = document.createElement('div');
-    this.knob.className = 'joy-knob';
-    this.base.appendChild(this.knob);
-    this.zone.appendChild(this.base);
-    this.root.appendChild(this.zone);
+    this.zone = el('div', 'joy-zone', '', this.root);
+    this.base = el('div', 'joy-base idle', '', this.zone);
+    this.knob = el('div', 'joy-knob', '', this.base);
 
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    actions.appendChild(this.makeButton('attack', 'btn-attack', ICONS.sword, 'Atacar', null));
-    actions.appendChild(this.makeButton('dodge', 'btn-dodge', ICONS.dodge, 'Esquivar', null));
-    skillIcons.forEach((icon, i) => {
-      const locked = icon === null;
-      const btn = this.makeButton(`skill${i}`, `btn-skill btn-skill-${i}${locked ? ' locked' : ''}`, locked ? ICONS.lock : ICONS[icon], locked ? 'Habilidad bloqueada' : `Habilidad ${i + 1}`, skillCosts[i]);
-      actions.appendChild(btn);
+    const actions = el('div', 'actions', '', this.root);
+    actions.appendChild(this.makeButton('attack', 'btn-attack', ICONS.sword, 'Atacar (Espacio)'));
+    actions.appendChild(this.makeButton('dodge', 'btn-dodge', ICONS.dodge, 'Esquivar (Mayús)'));
+    for (let i = 0; i < 4; i++) actions.appendChild(this.makeButton(`skill${i}`, `btn-skill btn-skill-${i}`, ICONS.lock, `Habilidad ${i + 1}`));
+    const potion = this.makeButton('potion', 'btn-potion', ICONS.potion, 'Poción (Q)');
+    this.potionCount = el('span', 'count', '0', potion);
+    actions.appendChild(potion);
+
+    this.interactBtn = el('button', 'interact hidden', ICONS.hand, this.root);
+    this.interactBtn.type = 'button';
+    this.interactText = el('span', '', '', this.interactBtn);
+    this.interactBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.state.interactPressed = true;
     });
-    this.root.appendChild(actions);
-    parent.appendChild(this.root);
 
     this.zone.addEventListener('pointerdown', this.onJoyDown);
     this.zone.addEventListener('pointermove', this.onJoyMove);
@@ -58,40 +71,38 @@ export class TouchControls {
     this.zone.addEventListener('pointercancel', this.onJoyUp);
   }
 
-  private makeButton(action: string, cls: string, icon: string, label: string, cost: number | null): HTMLButtonElement {
-    const el = document.createElement('button');
-    el.className = `action ${cls}`;
-    el.setAttribute('aria-label', label);
-    el.dataset.action = action;
-    el.innerHTML = icon;
-    const cd = document.createElement('div');
-    cd.className = 'cd';
-    el.appendChild(cd);
-    if (cost !== null) {
-      const c = document.createElement('span');
-      c.className = 'cost';
-      c.textContent = String(cost);
-      el.appendChild(c);
-    }
+  private makeButton(action: string, cls: string, svg: string, label: string): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `abtn ${cls}`;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = svg;
+    const cd = el('div', 'cd', '', b);
     const press = (e: PointerEvent) => {
       e.preventDefault();
-      el.setPointerCapture(e.pointerId);
-      el.classList.add('pressed');
+      e.stopPropagation();
+      try {
+        b.setPointerCapture(e.pointerId);
+      } catch {
+        /* algunos navegadores no lo permiten en botones */
+      }
+      b.classList.add('pressed');
       if (action === 'attack') this.state.attackHeld = true;
       else if (action === 'dodge') this.state.dodgePressed = true;
+      else if (action === 'potion') this.state.potionPressed = true;
       else this.state.skillPressed[Number(action.slice(5))] = true;
     };
     const release = () => {
-      el.classList.remove('pressed');
+      b.classList.remove('pressed');
       if (action === 'attack') this.state.attackHeld = false;
     };
-    el.addEventListener('pointerdown', press);
-    el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', release);
-    el.addEventListener('lostpointercapture', release);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.buttons.set(action, { el, cooldown: cd, lastFraction: -1 });
-    return el;
+    b.addEventListener('pointerdown', press);
+    b.addEventListener('pointerup', release);
+    b.addEventListener('pointercancel', release);
+    b.addEventListener('lostpointercapture', release);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.buttons.set(action, { el: b, cd, lastFraction: -1 });
+    return b;
   }
 
   private readonly onJoyDown = (e: PointerEvent) => {
@@ -113,6 +124,13 @@ export class TouchControls {
     let dy = e.clientY - this.origin.y;
     const len = Math.hypot(dx, dy);
     if (len > JOY_RADIUS) {
+      // El origen sigue al dedo si se pasa del radio: cambio de dirección rápido.
+      const over = len - JOY_RADIUS;
+      this.origin.x += (dx / len) * over;
+      this.origin.y += (dy / len) * over;
+      const r = this.zone.getBoundingClientRect();
+      this.base.style.left = `${this.origin.x - r.left}px`;
+      this.base.style.top = `${this.origin.y - r.top}px`;
       dx = (dx / len) * JOY_RADIUS;
       dy = (dy / len) * JOY_RADIUS;
     }
@@ -130,33 +148,70 @@ export class TouchControls {
 
   private readonly onJoyUp = (e: PointerEvent) => {
     if (e.pointerId !== this.joyPointer) return;
+    this.release();
+  };
+
+  /** Suelta todo (al abrir un panel o perder el foco). */
+  release(): void {
     this.joyPointer = null;
     this.state.moveX = 0;
     this.state.moveY = 0;
+    this.state.attackHeld = false;
     this.setKnob(0, 0);
     this.base.classList.add('idle');
     this.base.style.left = '';
     this.base.style.top = '';
-  };
+    for (const b of this.buttons.values()) b.el.classList.remove('pressed');
+  }
 
   private setKnob(dx: number, dy: number): void {
     this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
   }
 
-  /** Actualiza las capas de cooldown solo si cambian (evita trabajo de DOM). */
-  setCooldowns(fractions: Record<string, number>): void {
-    for (const [action, btn] of this.buttons) {
-      const f = Math.round((fractions[action] ?? 0) * 50) / 50;
-      if (f === btn.lastFraction) continue;
-      btn.lastFraction = f;
-      btn.cooldown.style.background =
-        f > 0 ? `conic-gradient(rgba(5,2,4,.72) ${f * 360}deg, transparent 0)` : 'transparent';
-      btn.el.classList.toggle('cooling', f > 0);
+  private setFraction(action: string, frac: number): void {
+    const btn = this.buttons.get(action);
+    if (!btn) return;
+    const f = Math.round(Math.max(0, Math.min(1, frac)) * 40) / 40;
+    if (f === btn.lastFraction) return;
+    btn.lastFraction = f;
+    btn.cd.style.setProperty('--p', `${f * 100}%`);
+  }
+
+  /** Estado de los botones: icono, enfriamiento y si hay recurso. Sin trabajo de DOM si nada cambia. */
+  setSlots(slots: SlotView[], dodgeFrac: number, potionFrac: number, potions: number): void {
+    slots.forEach((s, i) => {
+      const btn = this.buttons.get(`skill${i}`)!;
+      if (this.slotIds[i] !== s.id) {
+        this.slotIds[i] = s.id;
+        const def = s.id ? SKILLS[s.id] : null;
+        btn.el.innerHTML = def ? icon(def.icon) : ICONS.lock;
+        btn.el.appendChild(btn.cd);
+        if (def && def.cost > 0) el('span', 'cost', String(def.cost), btn.el);
+        btn.el.classList.toggle('empty', !def);
+        btn.el.setAttribute('aria-label', def ? def.name : `Hueco ${i + 1} vacío`);
+        btn.lastFraction = -1;
+      }
+      btn.el.classList.toggle('poor', !!s.id && !s.affordable);
+      this.setFraction(`skill${i}`, s.cooldown);
+    });
+    this.setFraction('dodge', dodgeFrac);
+    this.setFraction('potion', potionFrac);
+    if (potions !== this.lastPotions) {
+      this.lastPotions = potions;
+      this.potionCount.textContent = String(potions);
+      this.buttons.get('potion')!.el.classList.toggle('empty', potions <= 0);
     }
   }
 
-  /** Marca habilidades sin recurso suficiente. */
-  setAffordable(slot: number, affordable: boolean): void {
-    this.buttons.get(`skill${slot}`)?.el.classList.toggle('starved', !affordable);
+  setInteract(label: string | null): void {
+    if (label === this.lastInteract) return;
+    this.lastInteract = label;
+    this.interactBtn.classList.toggle('hidden', !label);
+    this.interactText.textContent = label ? `${label}` : '';
+  }
+
+  setVisible(v: boolean): void {
+    this.root.classList.toggle('hidden', !v);
+    if (!v) this.release();
   }
 }

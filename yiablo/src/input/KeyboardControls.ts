@@ -2,17 +2,27 @@ import { createInputState, type InputState } from './InputState';
 
 /**
  * Teclado para escritorio: WASD/flechas mover, Espacio/J atacar,
- * Mayús/K esquivar, 1-4 habilidades.
+ * Mayús/K esquivar, 1-4 habilidades, E usar, Q poción, I/C/T/M/L paneles.
  */
+const PANEL_KEYS: Record<string, string> = { i: 'inventory', c: 'character', t: 'tree', m: 'map', l: 'quests', escape: 'menu' };
+
 export class KeyboardControls {
   readonly state: InputState = createInputState();
+  /** Atajos de paneles (I, C, T, M, L, Esc). */
+  onPanelKey: ((panel: string) => void) | null = null;
   private readonly down = new Set<string>();
 
   private readonly onDown = (e: KeyboardEvent) => {
     if (e.repeat) return;
+    // No robar teclas a los campos de texto (nombre del personaje).
+    if (e.target instanceof HTMLInputElement) return;
     const k = e.key.toLowerCase();
     this.down.add(k);
     if (k === 'shift' || k === 'k') this.state.dodgePressed = true;
+    if (k === 'e' || k === 'f') this.state.interactPressed = true;
+    if (k === 'q') this.state.potionPressed = true;
+    const panel = PANEL_KEYS[k];
+    if (panel) this.onPanelKey?.(panel);
     const n = Number(k);
     if (n >= 1 && n <= 4) this.state.skillPressed[n - 1] = true;
     if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();

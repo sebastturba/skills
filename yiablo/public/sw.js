@@ -4,7 +4,7 @@
  * - Recursos de /assets/ (nombres con hash, inmutables): caché primero.
  * Cambiar VERSION invalida las cachés antiguas.
  */
-const VERSION = 'ashenfall-v0.1.0';
+const VERSION = 'ashenfall-v1.0.0';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

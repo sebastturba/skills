@@ -11,6 +11,8 @@ export interface InputState {
   /** Pulsaciones de un solo uso: el consumidor las pone en false. */
   dodgePressed: boolean;
   skillPressed: [boolean, boolean, boolean, boolean];
+  interactPressed: boolean;
+  potionPressed: boolean;
 }
 
 export function createInputState(): InputState {
@@ -20,6 +22,8 @@ export function createInputState(): InputState {
     attackHeld: false,
     dodgePressed: false,
     skillPressed: [false, false, false, false],
+    interactPressed: false,
+    potionPressed: false,
   };
 }
 

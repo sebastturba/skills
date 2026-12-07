@@ -1,16 +1,12 @@
 import type { KeyboardControls } from '../input/KeyboardControls';
-import type { Hud } from '../ui/Hud';
-import type { TouchControls } from '../ui/TouchControls';
+import type { GameUI } from '../ui/GameUI';
+import type { AudioEngine } from '../audio/AudioEngine';
 
-/**
- * Servicios que viven fuera de las escenas (DOM, entrada) y sobreviven a los
- * reinicios. Se registran en `game.registry` bajo SERVICES_KEY.
- */
+/** Servicios compartidos entre escenas (interfaz DOM, entrada, audio). */
 export interface Services {
-  touch: TouchControls;
+  ui: GameUI;
   keyboard: KeyboardControls;
-  hud: Hud;
-  /** Densidad de píxeles usada por el lienzo. */
+  audio: AudioEngine;
   dpr: number;
 }
 

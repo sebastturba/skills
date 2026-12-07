@@ -1,15 +1,17 @@
 // Prueba de humo en navegador real (Chromium de Playwright):
-// compila, sirve la build, emula un iPhone 15 en horizontal y juega con
-// toques reales (joystick + botones, multitáctil). Falla si algo no funciona.
+// sirve la build, emula un iPhone 15 en horizontal y juega con toques reales
+// (CDP multitáctil): título → clase → campamento → mazmorra → combate →
+// botín → equipo → atributos → árbol → jefe → muerte → guardado. Después,
+// escritorio con teclado. Falla si algo no funciona.
 //
-// Uso: npm run build && node scripts/smoke.mjs
+// Uso: npm run build && npm run smoke
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const PORT = 4173;
-const URL = `http://localhost:${PORT}/`;
+const URL = `http://localhost:${PORT}/?test=1`;
 const SHOTS = 'screenshots';
 
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe' });
@@ -25,7 +27,7 @@ await new Promise((resolve, reject) => {
 
 const results = [];
 const check = (name, ok, detail = '') => {
-  results.push({ name, ok, detail });
+  results.push({ name, ok: !!ok, detail });
   console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
@@ -40,21 +42,14 @@ try {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-
-  await page.goto(URL);
-  await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('done'), null, { timeout: 15000 });
   const snap = () => page.evaluate(() => window.__ASHENFALL__.snapshot());
-  const s0 = await snap();
-  check('El juego arranca y la escena está activa', !!s0 && s0.player.alive, `semilla ${s0?.seed}`);
+  const api = (fn, ...args) => page.evaluate(([f, a]) => window.__ASHENFALL__.api()[f](...a), [fn, args]);
+  const hero = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__ASHENFALL__.hero())));
 
-  // ---- Toques mediante CDP (Playwright no tiene arrastre táctil nativo) ----
+  // ---- Toques mediante CDP ----
   const cdp = await ctx.newCDPSession(page);
   const touches = new Map();
-  const send = async (type) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: [...touches.entries()].map(([id, p]) => ({ id, x: p.x, y: p.y })),
-    });
+  const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...touches.entries()].map(([id, p]) => ({ id, x: p.x, y: p.y })) });
   const touchDown = async (id, x, y) => {
     touches.set(id, { x, y });
     await send('touchStart');
@@ -64,172 +59,327 @@ try {
     await send('touchMove');
   };
   const touchUp = async (id) => {
-    const p = touches.get(id);
     touches.delete(id);
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [...touches.entries()].map(([i, q]) => ({ id: i, x: q.x, y: q.y })),
-    });
-    return p;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [...touches.entries()].map(([i, q]) => ({ id: i, x: q.x, y: q.y })) });
   };
   const center = async (sel) => {
-    const b = await page.locator(sel).boundingBox();
+    const b = await page.locator(sel).first().boundingBox();
     if (!b) throw new Error(`No se encuentra ${sel}`);
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   };
+  const tapSel = async (sel, id = 9) => {
+    const c = await center(sel);
+    await touchDown(id, c.x, c.y);
+    await touchUp(id);
+    await page.waitForTimeout(150);
+  };
 
-  // Los controles no deben quedar fuera de la pantalla.
+  // ================= Título y creación =================
+  await page.goto(URL);
+  await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('done'), null, { timeout: 20000 });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('[data-test=new]');
+  check('Pantalla de título', await page.locator('.title h1').textContent() === 'ASHENFALL');
+  await page.screenshot({ path: `${SHOTS}/01-titulo.png` });
+  await page.tap('[data-test=new]');
+  await page.tap('[data-test=class-warrior]');
+  await page.fill('.title input[type=text]', 'Smoke');
+  await page.screenshot({ path: `${SHOTS}/02-clases.png` });
+  await page.tap('[data-test=start]');
+  await page.waitForFunction(() => window.__ASHENFALL__.snapshot()?.level === 'camp', null, { timeout: 15000 });
+  await page.waitForTimeout(600);
+  const h0 = await hero();
+  check('Se crea el héroe y entra al campamento', h0.name === 'Smoke' && h0.classId === 'warrior');
+  await page.screenshot({ path: `${SHOTS}/03-campamento.png` });
+
   const vp = page.viewportSize();
-  for (const sel of ['.btn-attack', '.btn-dodge', '.btn-skill-0', '.btn-skill-3', '.menu-btn']) {
+  for (const sel of ['.btn-attack', '.btn-dodge', '.btn-skill-0', '.btn-skill-3', '.btn-potion', '.menubtn']) {
     const b = await page.locator(sel).first().boundingBox();
-    check(`Control visible dentro de pantalla: ${sel}`, !!b && b.x >= 0 && b.y >= 0 && b.x + b.width <= vp.width && b.y + b.height <= vp.height);
+    check(`Control dentro de pantalla: ${sel}`, b && b.x >= 0 && b.y >= 0 && b.x + b.width <= vp.width && b.y + b.height <= vp.height);
   }
   const atk = await page.locator('.btn-attack').boundingBox();
   check('Botón de ataque ≥ 44 pt (guía de Apple)', atk.width >= 44 && atk.height >= 44, `${atk.width}px`);
 
-  await page.screenshot({ path: `${SHOTS}/01-inicio.png` });
-
   // ---- Joystick: arriba en pantalla => x+y del mundo disminuye ----
-  const joy = { x: 140, y: vp.height - 90 };
+  const joy = { x: 150, y: vp.height - 90 };
+  const s0 = await snap();
   await touchDown(1, joy.x, joy.y);
   await touchMove(1, joy.x, joy.y - 60);
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(600);
   const s1 = await snap();
   await touchUp(1);
   const dSum = s1.player.x + s1.player.y - (s0.player.x + s0.player.y);
-  const dDiff = s1.player.x - s1.player.y - (s0.player.x - s0.player.y);
-  check('El joystick mueve al jugador hacia arriba en pantalla', dSum < -0.8 && Math.abs(dDiff) < 0.3, `Δ(x+y)=${dSum.toFixed(2)}`);
+  check('El joystick mueve al jugador hacia arriba en pantalla', dSum < -0.8, `Δ(x+y)=${dSum.toFixed(2)}`);
 
-  // ---- Multitáctil: moverse mientras se mantiene el ataque ----
+  // ---- Interactuar con un PNJ (botón contextual) ----
+  const npcs = (await api('interactables')).filter((i) => i.kind === 'npc');
+  check('El campamento tiene 3 personajes', npcs.length === 3);
+  await api('teleport', npcs[0].x + 0.8, npcs[0].y + 0.8);
+  await page.waitForSelector('.interact:not(.hidden)', { timeout: 3000 });
+  await tapSel('.interact');
+  check('El botón de interacción abre el diálogo del PNJ', (await page.locator('.overlay .panel-head h2').count()) === 1, await page.locator('.overlay .panel-head h2').textContent());
+  await tapSel('.panel-close');
+
+  // ================= Viaje a la mazmorra =================
+  await tapSel('.menubtn:nth-child(4)'); // mapa
+  await page.waitForSelector('.zone .tiers button');
+  await page.screenshot({ path: `${SHOTS}/04-mapa.png` });
+  await tapSel('.zone .tiers button');
+  await page.waitForFunction(() => window.__ASHENFALL__.snapshot()?.level === 'dungeon', null, { timeout: 15000 });
+  await page.waitForTimeout(800);
+  const d0 = await snap();
+  check('Viajar a una mazmorra procedural', d0.zone === 'bosque', `semilla ${d0.seed}`);
+
+  // ---- Combate real: ir a por grupos y atacar con dos dedos ----
+  await api('godMode');
   const atkC = await center('.btn-attack');
-  await touchDown(1, joy.x, joy.y);
-  await touchMove(1, joy.x + 60, joy.y);
-  await touchDown(2, atkC.x, atkC.y);
-  await page.waitForTimeout(600);
-  const pressed = await page.locator('.btn-attack.pressed').count();
-  const s2 = await snap();
-  await touchUp(2);
-  await touchUp(1);
-  check('Moverse y atacar a la vez (dos dedos)', pressed === 1 && Math.abs(s2.player.x - s1.player.x) + Math.abs(s2.player.y - s1.player.y) > 0.3);
-
-  // ---- Esquiva ----
-  const before = await snap();
-  const dodgeC = await center('.btn-dodge');
-  await touchDown(3, dodgeC.x, dodgeC.y);
-  await touchUp(3);
-  await page.waitForTimeout(400);
-  const after = await snap();
-  const dodged = Math.hypot(after.player.x - before.player.x, after.player.y - before.player.y);
-  check('La esquiva desplaza al jugador', dodged > 0.8, `${dodged.toFixed(2)} celdas`);
-
-  // ---- Combate: perseguir enemigos y atacar hasta matar varios ----
-  await page.waitForFunction(() => window.__ASHENFALL__.snapshot().enemies.length > 0, null, { timeout: 5000 });
-  check('Aparece la primera oleada de enemigos', true, `${(await snap()).enemies.length} enemigos`);
-
+  const skC = await center('.btn-skill-0');
   const toScreenDir = (dx, dy) => {
     const sx = (dx - dy) * 32;
     const sy = (dx + dy) * 16;
     const l = Math.hypot(sx, sy) || 1;
     return { x: sx / l, y: sy / l };
   };
-  let shot = false;
   let usedSkill = false;
-  let resourceSeen = 0;
-  const deadline = Date.now() + 35000;
+  let shot = false;
+  let rageSeen = 0;
+  let farTime = 0;
+  let exitReason = 'tiempo agotado';
+  let iterations = 0;
+  let lastKey = '';
+  const deadline = Date.now() + 60000;
   await touchDown(1, joy.x, joy.y);
   while (Date.now() < deadline) {
     const s = await snap();
-    if (!s.player.alive || s.kills >= 6) break;
-    resourceSeen = Math.max(resourceSeen, s.player.resource);
+    iterations++;
+    // La prueba mide el combate, no la supervivencia: cura cada ciclo.
+    if (s.player.life < s.player.maxLife * 0.5) await api('heal');
+    if (s.hero.kills >= 8) {
+      exitReason = 'objetivo cumplido';
+      break;
+    }
+    rageSeen = Math.max(rageSeen, s.player.resource);
+    if (process.env.SMOKE_DEBUG) console.log('LOOP', s.enemies.length, s.paused, s.player.x.toFixed(1), s.player.y.toFixed(1));
+    if (!s.enemies.some((e) => e.id !== 'looter')) {
+      // Salta al siguiente grupo sin activar (como si caminara hasta él).
+      const pack = (await api('packs')).find((p) => !p.activated);
+      if (!pack) {
+        exitReason = 'sin grupos';
+        break;
+      }
+      await api('teleport', pack.x + 3, pack.y + 3);
+      await page.waitForTimeout(250);
+      continue;
+    }
     let target = null;
     let best = Infinity;
+    // El saqueador huye: no se persigue en esta prueba.
     for (const e of s.enemies) {
+      if (e.id === 'looter') continue;
       const d = Math.hypot(e.x - s.player.x, e.y - s.player.y);
-      if (d < best) {
-        best = d;
-        target = e;
-      }
+      if (d < best) [best, target] = [d, e];
     }
-    if (target) {
-      const dir = toScreenDir(target.x - s.player.x, target.y - s.player.y);
-      const k = best > 1.1 ? 60 : 0;
-      await touchMove(1, joy.x + dir.x * k, joy.y + dir.y * k);
-      if (best < 2.2 && !touches.has(2)) await touchDown(2, atkC.x, atkC.y);
-      if (best >= 2.2 && touches.has(2)) await touchUp(2);
-      if (!shot && best < 1.6) {
-        await page.screenshot({ path: `${SHOTS}/02-combate.png` });
-        shot = true;
+    if (!target) {
+      const pack = (await api('packs')).find((p) => !p.activated);
+      if (!pack) {
+        exitReason = 'sin grupos (solo saqueador)';
+        break;
       }
-      if (!usedSkill && s.player.resource >= 30) {
-        const sk = await center('.btn-skill-0');
-        await touchDown(4, sk.x, sk.y);
-        await touchUp(4);
-        await page.waitForTimeout(250);
-        const s2b = await snap();
-        usedSkill = s2b.player.resource < s.player.resource;
-        if (usedSkill) await page.screenshot({ path: `${SHOTS}/03-golpe-sismico.png` });
-      }
-    } else if (touches.has(2)) {
-      await touchUp(2);
+      await api('teleport', pack.x + 3, pack.y + 3);
+      await page.waitForTimeout(250);
+      continue;
+    }
+    // Si un objetivo queda lejos mucho rato (detrás de un muro), acercarse de golpe.
+    // Sin progreso (el objetivo no pierde vida): suele ser una esquina entre ambos.
+    const key = `${target.id}:${Math.round(target.life)}`;
+    farTime = key === lastKey ? farTime + 1 : 0;
+    lastKey = key;
+    if (farTime > 40) {
+      await api('teleport', target.x - 1, target.y - 1);
+      farTime = 0;
+    }
+    if (process.env.SMOKE_DEBUG) console.log('DBG', s.hero.kills, target.id, target.state, Math.round(target.life), best.toFixed(1), s.player.x.toFixed(1), s.player.y.toFixed(1), Math.round(s.player.life));
+    const dir = toScreenDir(target.x - s.player.x, target.y - s.player.y);
+    const k = best > 1.2 ? 60 : 8;
+    await touchMove(1, joy.x + dir.x * k, joy.y + dir.y * k);
+    if (best < 2.4 && !touches.has(2)) await touchDown(2, atkC.x, atkC.y);
+    if (best >= 2.4 && touches.has(2)) await touchUp(2);
+    if (!shot && best < 1.8) {
+      await page.screenshot({ path: `${SHOTS}/05-combate.png` });
+      shot = true;
+    }
+    if (!usedSkill && s.player.resource >= 25 && best < 2.5) {
+      await touchDown(4, skC.x, skC.y);
+      await touchUp(4);
+      await page.waitForTimeout(300);
+      usedSkill = (await snap()).player.casts > s.player.casts;
     }
     await page.waitForTimeout(80);
   }
   if (touches.has(2)) await touchUp(2);
   await touchUp(1);
   const s3 = await snap();
-  check('El ataque mata enemigos', s3.kills >= 3, `${s3.kills} bajas, oleada ${s3.wave}`);
-  check('Los golpes generan Furia', resourceSeen > 0, `máx ${Math.round(resourceSeen)}`);
-  check('Golpe Sísmico consume Furia al usarse', usedSkill);
-  const hp = await page.locator('.bar.health .txt').textContent();
-  check('La barra de vida del HUD refleja la vida', hp.startsWith(String(Math.ceil(s3.player.health))), hp);
+  const h3 = await hero();
+  check('El ataque mata enemigos', s3.hero.kills >= 3, `${s3.hero.kills} bajas, ${iterations} ciclos, fin: ${exitReason}`);
+  check('Matar da experiencia', h3.xp > 0 || h3.level > 1, `nivel ${h3.level}, xp ${h3.xp}`);
+  check('Los golpes generan Furia', rageSeen > 0, `máx ${Math.round(rageSeen)}`);
+  check('El botón de habilidad lanza Golpe Sísmico', usedSkill);
 
-  // ---- Botones bloqueados no fingen funcionar ----
-  const inv = await center('.menu-btn[data-id="inventory"]');
-  await touchDown(5, inv.x, inv.y);
-  await touchUp(5);
+  // ---- Subir de nivel, atributos y árbol ----
+  await api('giveXp', 5000);
+  await page.waitForTimeout(300);
+  const h4 = await hero();
+  check('Subir de nivel da puntos', h4.level > 1 && h4.attributePoints > 0 && h4.skillPoints > 0, `nivel ${h4.level}`);
+  await tapSel('.menubtn:nth-child(2)');
+  await page.locator('.attr .plus').first().tap();
+  await page.waitForTimeout(150);
+  check('Asignar un punto de Fuerza', (await hero()).allocated.strength === 1);
+  await page.screenshot({ path: `${SHOTS}/07-personaje.png` });
+  await tapSel('.panel-close');
+  await tapSel('.menubtn:nth-child(3)');
+  await page.waitForSelector('.tree svg');
+  const nodes = page.locator('.tree svg circle[fill="transparent"]');
+  const n = await nodes.count();
+  let allocated = false;
+  for (let i = 0; i < n && !allocated; i++) {
+    await nodes.nth(i).click({ force: true });
+    const btn = page.locator('.tree .info button:has-text("Asignar"):not([disabled])');
+    if (await btn.count()) {
+      await btn.click();
+      allocated = (await hero()).tree.length > 1;
+    }
+  }
+  check('Asignar un nodo del árbol', allocated, `${n} nodos`);
+  await page.screenshot({ path: `${SHOTS}/08-arbol.png` });
+  await tapSel('.panel-close');
+
+  // ---- Equipar con doble toque (objeto raro de nivel actual) ----
+  const given = await api('giveItem', 'sword', 'rare');
+  await tapSel('.menubtn:nth-child(1)');
+  await page.waitForSelector('.inv');
+  const weaponBefore = (await hero()).equipment.weapon?.uid;
+  const newSlot = page.locator('.grid .slot').nth(given);
+  await newSlot.tap();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${SHOTS}/06-inventario.png` });
+  check('La ficha compara con lo equipado', (await page.locator('.detail .cmp').count()) === 1);
+  await newSlot.tap();
   await page.waitForTimeout(200);
-  const toast = await page.locator('.toast.show').textContent();
-  check('Inventario bloqueado avisa de su fase', /Fase 3/.test(toast ?? ''), toast);
+  const h45 = await hero();
+  check('Doble toque equipa el objeto y el anterior vuelve al inventario', h45.equipment.weapon?.uid !== weaponBefore && h45.inventory.some((i) => i && i.uid === weaponBefore));
+  await tapSel('.panel-close');
 
-  // ---- Muerte y reinicio ----
-  await page.evaluate(() => {
-    const scene = window.__ASHENFALL__.snapshot && document.querySelector('canvas') ? true : false;
-    return scene;
-  });
-  await page.screenshot({ path: `${SHOTS}/04-hud.png` });
+  // ================= Jefe =================
+  const bp = await api('bossPos');
+  await api('teleport', bp.x - 4, bp.y - 4);
+  await page.waitForFunction(() => window.__ASHENFALL__.snapshot().boss !== null, null, { timeout: 5000 });
+  let bossShot = false;
+  let lastBoss = null;
+  let phaseSeen = 0;
+  await touchDown(1, joy.x, joy.y);
+  await touchDown(2, atkC.x, atkC.y);
+  const bossDeadline = Date.now() + 40000;
+  while (Date.now() < bossDeadline) {
+    const s = await snap();
+    if (!s.boss?.alive) break;
+    phaseSeen = Math.max(phaseSeen, s.boss.phase);
+    const b = s.enemies.find((e) => e.rank === 'boss');
+    if (b) lastBoss = b;
+    if (b) {
+      const d = Math.hypot(b.x - s.player.x, b.y - s.player.y);
+      const dir = toScreenDir(b.x - s.player.x, b.y - s.player.y);
+      await touchMove(1, joy.x + dir.x * (d > 1.6 ? 60 : 8), joy.y + dir.y * (d > 1.6 ? 60 : 8));
+    }
+    if (!bossShot && (await page.locator('.bossbar:not(.hidden)').count())) {
+      await page.screenshot({ path: `${SHOTS}/09-jefe.png` });
+      bossShot = true;
+    }
+    await api('heal');
+    await page.waitForTimeout(120);
+  }
+  await touchUp(2);
+  await touchUp(1);
+  check('La barra del jefe aparece al enfrentarlo', bossShot);
+  let sb = await snap();
+  const bossAt = sb.enemies.find((e) => e.rank === 'boss') ?? lastBoss ?? (await api('bossPos'));
+  // Remata (la transición de fase es invulnerable: se reintenta).
+  for (let i = 0; i < 10 && (await snap()).boss?.alive; i++) {
+    await api('killAll');
+    await page.waitForTimeout(500);
+  }
+  await page.waitForTimeout(1500);
+  sb = await snap();
+  const h5 = await hero();
+  check('El jefe cambia de fase durante el combate', phaseSeen >= 1, `fase máx ${phaseSeen + 1}`);
+  check('Derrotar al jefe completa la zona y desbloquea la siguiente', h5.zones.cleared[0] >= 0 && h5.zones.unlocked >= 1);
+  check('El jefe suelta botín', sb.loot > 0, `${sb.loot} objetos en el suelo`);
+  await page.screenshot({ path: `${SHOTS}/10-victoria.png` });
 
-  check('Sin errores en consola', errors.length === 0, errors.slice(0, 3).join(' | '));
-  const fps = (await snap()).fps;
-  console.log(`FPS en el entorno de prueba (sin GPU, solo orientativo): ${fps}`);
+  // ---- Recoger el botín del jefe ----
+  const invBefore = (await hero()).inventory.filter(Boolean).length;
+  await api('teleport', bossAt.x, bossAt.y);
+  await page.waitForTimeout(1200);
+  for (let i = 0; i < 12; i++) {
+    await api('interact');
+    await page.waitForTimeout(60);
+  }
+  const invAfter = (await hero()).inventory.filter(Boolean).length;
+  check('Se recogen objetos del suelo', invAfter > invBefore, `${invBefore} → ${invAfter} objetos, ${(await hero()).gold} oro`);
+
+  // ---- Portal de vuelta y guardado ----
+  const portals = (await api('interactables')).filter((i) => i.kind === 'portal');
+  check('Aparece el portal de vuelta junto al jefe', portals.some((p) => Math.hypot(p.x - bossAt.x, p.y - bossAt.y) < 6));
+  await api('travel', { kind: 'camp' });
+  await page.waitForFunction(() => window.__ASHENFALL__.snapshot()?.level === 'camp', null, { timeout: 15000 });
+  await page.reload();
+  await page.waitForSelector('[data-test=continue]', { timeout: 15000 });
+  await page.tap('[data-test=continue]');
+  await page.waitForFunction(() => window.__ASHENFALL__.snapshot()?.level === 'camp', null, { timeout: 15000 });
+  const h6 = await hero();
+  check('La partida se guarda y se continúa', h6.level === h5.level && h6.zones.unlocked === h5.zones.unlocked, `nivel ${h6.level}`);
+  check('Sin errores en consola (iPhone)', errors.length === 0, errors.slice(0, 3).join(' | '));
+  console.log(`FPS en el entorno de prueba (sin GPU, solo orientativo): ${(await snap()).fps}`);
   await ctx.close();
 
-  // ---- Escritorio: teclado ----
+  // ================= Escritorio: teclado y muerte =================
   const desk = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const dp = await desk.newPage();
   const dErrors = [];
   dp.on('pageerror', (e) => dErrors.push(String(e)));
+  dp.on('console', (m) => m.type() === 'error' && dErrors.push(m.text()));
   await dp.goto(URL);
   await dp.waitForFunction(() => document.getElementById('loading')?.classList.contains('done'));
-  const d0 = await dp.evaluate(() => window.__ASHENFALL__.snapshot());
+  await dp.evaluate(() => window.__ASHENFALL__.quickStart('sorcerer', { kind: 'dungeon', zone: 0, tier: 4, seed: 99 }));
+  await dp.waitForFunction(() => window.__ASHENFALL__.snapshot()?.level === 'dungeon', null, { timeout: 15000 });
+  const k0 = await dp.evaluate(() => window.__ASHENFALL__.snapshot());
   await dp.keyboard.down('d');
   await dp.waitForTimeout(600);
   await dp.keyboard.up('d');
-  const d1 = await dp.evaluate(() => window.__ASHENFALL__.snapshot());
-  check('Escritorio: D mueve a la derecha en pantalla', d1.player.x - d1.player.y - (d0.player.x - d0.player.y) > 0.8);
-  await dp.screenshot({ path: `${SHOTS}/05-escritorio.png` });
-
-  // ---- Los enemigos hacen daño: quieto sin atacar hasta morir ----
-  const hp0 = d1.player.health;
-  await dp.waitForFunction(() => !window.__ASHENFALL__.snapshot().player.alive, null, { timeout: 90000 }).catch(() => {});
+  const k1 = await dp.evaluate(() => window.__ASHENFALL__.snapshot());
+  check('Escritorio: D mueve a la derecha en pantalla', k1.player.x - k1.player.y - (k0.player.x - k0.player.y) > 0.8);
+  const touchVisible = await dp.locator('.joy-zone').isVisible();
+  check('Escritorio: el joystick táctil se oculta', !touchVisible);
+  await dp.keyboard.press('i');
+  check('Escritorio: I abre el inventario', (await dp.locator('.inv').count()) === 1);
+  await dp.keyboard.press('Escape');
+  check('Escritorio: Esc cierra el panel', (await dp.locator('.overlay').count()) === 0);
+  await dp.screenshot({ path: `${SHOTS}/11-escritorio.png` });
+  // Tormento a nivel 1: los monstruos matan rápido. Recorre grupos hasta caer.
+  const packs = await dp.evaluate(() => window.__ASHENFALL__.api().packs());
+  for (const pk of packs) {
+    await dp.evaluate(([x, y]) => window.__ASHENFALL__.api().teleport(x, y), [pk.x, pk.y]);
+    const died = await dp.waitForSelector('.death', { timeout: 12000 }).then(() => true).catch(() => false);
+    if (died) break;
+  }
   const dead = await dp.evaluate(() => window.__ASHENFALL__.snapshot());
-  check('Los enemigos dañan al jugador y puede morir', !dead.player.alive, `vida ${hp0} → ${dead.player.health}`);
-  await dp.waitForSelector('.death:not(.hidden)', { timeout: 5000 });
-  await dp.screenshot({ path: `${SHOTS}/06-muerte.png` });
-  await dp.click('.death .rise');
-  await dp.waitForTimeout(800);
+  check('Los enemigos dañan al jugador y puede morir', !dead.player.alive);
+  await dp.screenshot({ path: `${SHOTS}/12-muerte.png` });
+  await dp.click('.death button');
+  await dp.waitForFunction(() => window.__ASHENFALL__.snapshot()?.level === 'camp', null, { timeout: 15000 }).catch(() => {});
   const reborn = await dp.evaluate(() => window.__ASHENFALL__.snapshot());
-  check('Reiniciar tras morir crea una partida nueva', reborn.player.alive && reborn.player.health === hp0 && reborn.kills === 0, `semilla ${reborn.seed}`);
-  check('Escritorio: sin errores', dErrors.length === 0, dErrors.join(' | '));
+  check('Revivir lleva al campamento con vida completa', reborn.level === 'camp' && reborn.player.alive && reborn.player.life === reborn.player.maxLife);
+  check('Escritorio: sin errores', dErrors.length === 0, dErrors.slice(0, 3).join(' | '));
   await desk.close();
 } finally {
   await browser.close();

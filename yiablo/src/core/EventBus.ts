@@ -16,6 +16,21 @@ export const Events = {
   GAME_RESTART: 'game:restart',
   GAME_READY: 'game:ready',
   UI_TOAST: 'ui:toast',
+  PLAYER_BUFFS: 'player:buffs',
+  PLAYER_POTIONS: 'player:potions',
+  PLAYER_DODGE: 'player:dodge',
+  PLAYER_HURT: 'player:hurt',
+  PLAYER_XP: 'player:xp',
+  PLAYER_LEVEL: 'player:level',
+  SKILL_CAST: 'skill:cast',
+  LOOT_PICKUP: 'loot:pickup',
+  GOLD_CHANGED: 'gold:changed',
+  INVENTORY_CHANGED: 'inventory:changed',
+  QUESTS_CHANGED: 'quests:changed',
+  ZONE_ENTERED: 'zone:entered',
+  BOSS_ENGAGED: 'boss:engaged',
+  BOSS_HEALTH: 'boss:health',
+  BOSS_DEFEATED: 'boss:defeated',
 } as const;
 
 export interface PlayerHealthPayload {
